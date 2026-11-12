@@ -28,6 +28,7 @@ SUITES=(
   "scripts/uji-tulis-impor.mts"
   "scripts/uji-aturan-poin.mts"
   "scripts/uji-aturan-poin-db.mts"
+  "scripts/uji-cron-sapu-poin.mts"
   "scripts/uji-import-e2e.mts"
 )
 

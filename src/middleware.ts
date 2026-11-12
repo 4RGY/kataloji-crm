@@ -11,6 +11,16 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next({ request });
   }
 
+  // Jalur cron punya otorisasi sendiri lewat header `x-cron-secret`
+  // (dibandingkan dengan CRON_SECRET di dalam route handler, gagal tertutup).
+  // Tanpa pengecualian ini, gerbang sandi di bawah akan menolak pemanggil
+  // otomatis lebih dulu sehingga tugas berkala tidak pernah bisa berjalan.
+  // Hanya /api/cron/ yang dibebaskan; seluruh /api/ lain tetap di balik
+  // gerbang dan login.
+  if (jalur.startsWith("/api/cron/")) {
+    return NextResponse.next({ request });
+  }
+
   // Gerbang sandi di depan SEMUA halaman dan API. Kalau GATE_PASSWORD belum
   // diisi, sandiGerbang() null dan semuanya ditolak (gagal tertutup).
   const sudahLewat = await gerbangTerbuka(
