@@ -22,7 +22,7 @@ import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
 import { ReceiptText, Sparkles, TicketMinus, Wallet, ArrowDownRight, ArrowUpRight, Hash } from "lucide-react";
 import { KitaposPemilihPelanggan, type PelangganSimple } from "@/components/kitapos-pemilih-pelanggan";
-import { MIN_REDEEM, NILAI_POIN, POIN_PER_RUPIAH, hitungPoin } from "@/lib/poin";
+import { MIN_REDEEM, NILAI_POIN, POIN_PER_RUPIAH } from "@/lib/poin";
 
 interface Props {
   open: boolean;
@@ -110,10 +110,38 @@ export function DialogCatatPoinKitapos({
   }, [activeTab, pelangganTerpilihId, refreshPelanggan]);
 
   const nominal = parseInt(nominalStr.replace(/\D/g, ""), 10) || 0;
-  // Pakai fungsi resmi dari lib/poin, bukan rumus salinan. Dulu dialog punya
-  // POIN_PER_RUPIAH sendiri, jadi preview bisa beda dengan yang disimpan
-  // trigger database begitu aturan poin berubah.
-  const poinDidapat = hitungPoin(nominal);
+  /**
+   * Rupiah per poin yang BERLAKU, dibaca dari `settings`.
+   *
+   * Kenapa tidak pakai konstanta POIN_PER_RUPIAH saja: trigger
+   * `hitung_poin_aturan()` di database membaca `settings.poin_per_rupiah`, dan
+   * admin bisa mengubahnya dari halaman Pengaturan. Kalau preview memakai
+   * konstanta 20.000 sementara admin sudah menyetel 10.000, kasir melihat
+   * "+2 poin" padahal yang tersimpan "+4 poin". Pelanggan punya dua angka.
+   *
+   * Selama nilainya belum termuat, preview memakai konstanta sebagai cadangan
+   * supaya dialog tetap bisa dipakai walau jaringan lambat.
+   */
+  const [poinPerRupiah, setPoinPerRupiah] = useState(POIN_PER_RUPIAH);
+
+  useEffect(() => {
+    if (!open) return;
+    let aktif = true;
+    (async () => {
+      const { data } = await supabase
+        .from("settings")
+        .select("value")
+        .eq("key", "poin_per_rupiah")
+        .maybeSingle();
+      const angka = parseInt(data?.value ?? "", 10);
+      if (aktif && Number.isFinite(angka) && angka > 0) setPoinPerRupiah(angka);
+    })();
+    return () => {
+      aktif = false;
+    };
+  }, [open, supabase]);
+
+  const poinDidapat = Math.floor(nominal / poinPerRupiah);
   const nilaiRupiahPoin = poinDidapat * NILAI_POIN;
 
   const poinTersedia = pelangganTerpilih?.poin ?? 0;
@@ -420,8 +448,8 @@ export function DialogCatatPoinKitapos({
               </div>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
                 {poinDidapat > 0
-                  ? `Setara potongan belanja Rp ${nilaiRupiahPoin.toLocaleString("id-ID")} (Rp ${POIN_PER_RUPIAH.toLocaleString("id-ID")} = 1 poin).`
-                  : `Minimal belanja Rp ${POIN_PER_RUPIAH.toLocaleString("id-ID")} untuk mendapatkan poin.`}
+                  ? `Setara potongan belanja Rp ${nilaiRupiahPoin.toLocaleString("id-ID")} (Rp ${poinPerRupiah.toLocaleString("id-ID")} = 1 poin).`
+                  : `Minimal belanja Rp ${poinPerRupiah.toLocaleString("id-ID")} untuk mendapatkan poin.`}
               </p>
             </div>
           </TabsContent>
