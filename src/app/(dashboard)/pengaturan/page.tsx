@@ -21,23 +21,30 @@ interface Profil {
   role: string;
 }
 
+// Pengaturan yang punya pembaca nyata di runtime. Jangan tambah kunci ke sini
+// sebelum ada kode yang benar-benar membacanya, karena input tanpa pembaca
+// membuat admin mengira dia sudah mengubah sesuatu padahal tidak.
+//
+// Jejak pembaca tiap kunci:
+//   poin_per_rupiah             -> public.hitung_poin_aturan() (fallback aturan poin)
+//   masa_kadaluwarsa_poin_bulan -> public.poin_pencocokan_transaksi() (kedaluwarsa batch)
+//   ppn_persen, biaya_layanan_persen -> halaman transaksi (perhitungan nota)
+//
+// Tiga kunci lama DIBUANG karena nol pembaca di runtime:
+//   nilai_poin         -> UI memakai konstanta NILAI_POIN di src/lib/poin.ts
+//   min_redeem         -> UI memakai konstanta MIN_REDEEM di src/lib/poin.ts
+//   max_redeem_persen  -> tidak pernah dibaca route redeem maupun trigger
 const SETTING_NUMERIC = [
   "ppn_persen",
   "biaya_layanan_persen",
   "poin_per_rupiah",
-  "nilai_poin",
-  "min_redeem",
-  "max_redeem_persen",
   "masa_kadaluwarsa_poin_bulan",
 ];
 
 const LABEL_SETTING: Record<string, string> = {
   ppn_persen: "PPN (%)",
   biaya_layanan_persen: "Biaya Layanan (%)",
-  poin_per_rupiah: "Poin per Rupiah",
-  nilai_poin: "Nilai Poin (Rp)",
-  min_redeem: "Minimum Redeem (poin)",
-  max_redeem_persen: "Maksimum Redeem (%)",
+  poin_per_rupiah: "Rupiah per 1 Poin",
   masa_kadaluwarsa_poin_bulan: "Masa Kadaluwarsa Poin (bulan)",
   nota_prefix: "Prefix Nomor Nota",
   struk_nama: "Nama di Struk",
@@ -49,13 +56,7 @@ const LABEL_SETTING: Record<string, string> = {
 };
 
 const SETTING_TRANSAKSI = ["ppn_persen", "biaya_layanan_persen", "nota_prefix"];
-const SETTING_LOYALITAS = [
-  "poin_per_rupiah",
-  "nilai_poin",
-  "min_redeem",
-  "max_redeem_persen",
-  "masa_kadaluwarsa_poin_bulan",
-];
+const SETTING_LOYALITAS = ["poin_per_rupiah", "masa_kadaluwarsa_poin_bulan"];
 const SETTING_STRUK = [
   "struk_nama",
   "struk_alamat",
@@ -230,11 +231,19 @@ export default function HalamanPengaturan() {
           <section className="rounded-xl border border-border bg-card p-5">
             <h2 className="text-lg font-bold tracking-tight">Loyalitas</h2>
             <p className="mb-4 mt-0.5 text-sm text-muted-foreground">
-              Aturan poin: nilai, minimum tukar, masa kadaluwarsa.
+              Dua angka di bawah ini benar-benar dipakai sistem. Nilai tukar poin
+              dan minimum tukar sengaja tidak dijadikan input karena masih
+              konstanta di kode, bukan pengaturan.
             </p>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {SETTING_LOYALITAS.map(renderInput)}
             </div>
+            <p className="mt-4 text-[11px] leading-relaxed text-muted-foreground">
+              Catatan: <span className="font-semibold">Rupiah per 1 Poin</span>{" "}
+              hanya berlaku sebagai cadangan saat tabel aturan poin belum punya
+              baris untuk tanggal transaksi. Kalau aturan poin sudah diisi, angka
+              di tabel itu yang menang.
+            </p>
           </section>
 
           {/* Info Struk */}

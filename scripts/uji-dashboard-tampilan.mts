@@ -146,6 +146,10 @@ benar("majoo_import jamnya TIDAK diketahui", !jamKedatanganDiketahui({ source: "
 benar("csv_import jamnya TIDAK diketahui", !jamKedatanganDiketahui({ source: "csv_import" }));
 benar("tanpa source dianggap tidak diketahui", !jamKedatanganDiketahui({}));
 benar("source kosong dianggap tidak diketahui", !jamKedatanganDiketahui({ source: "  " }));
+// Regresi: `crm_pos` sempat tidak masuk daftar di halaman Analitik, sehingga
+// grafik "omzet per jam" selamanya kosong walau transaksi KITAPOS menumpuk.
+// Dua jalur (dashboard dan analitik) sekarang membaca modul yang sama.
+benar("crm_pos jamnya diketahui", jamKedatanganDiketahui({ source: "crm_pos" }));
 
 // Sembilan struk yang diimpor sekaligus berstempel jam yang sama. Sebelum
 // perbaikan, jam 16 itu muncul sebagai jam paling ramai.

@@ -33,6 +33,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
 import { NILAI_POIN } from "@/lib/poin";
+import { SUMBER, SUMBER_LABEL, labelSumber } from "@/lib/sumber";
 import { hitungPoinDiberikan } from "@/lib/dashboard-tampilan";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -95,12 +96,9 @@ const rupiah = new Intl.NumberFormat("id-ID", {
   maximumFractionDigits: 0,
 });
 
-const SUMBER_LABEL: Record<string, string> = {
-  crm_manual: "CRM manual",
-  majoo_import: "Impor Majoo",
-  majoo_parallel: "Paralel Majoo",
-  csv_import: "CSV",
-};
+// Daftar sumber tinggal di @/lib/sumber. Dulu ditulis ulang di sini tanpa
+// `crm_pos`, jadi transaksi KITAPOS tampil sebagai teks mentah "crm_pos".
+// Pemakaian: `SUMBER` untuk isi dropdown, `labelSumber()` untuk teks.
 
 const STATUS_LABEL: Record<string, string> = {
   terhubung: "Terhubung",
@@ -382,9 +380,9 @@ export default function HalamanLogTransaksi() {
               aria-label="Filter sumber"
             >
               <option value="">Semua sumber</option>
-              {Object.entries(SUMBER_LABEL).map(([v, l]) => (
+              {SUMBER.map((v) => (
                 <option key={v} value={v}>
-                  {l}
+                  {SUMBER_LABEL[v]}
                 </option>
               ))}
             </select>
@@ -465,7 +463,7 @@ export default function HalamanLogTransaksi() {
             )}
             {source && (
               <ChipAktif
-                label={`Sumber: ${SUMBER_LABEL[source] ?? source}`}
+                label={`Sumber: ${labelSumber(source)}`}
                 onHapus={() => setSource("")}
               />
             )}
@@ -604,7 +602,7 @@ export default function HalamanLogTransaksi() {
                   </td>
                   <td className="px-4 py-3 align-top">
                     <Badge variant="secondary" className="tabular-nums">
-                      {SUMBER_LABEL[t.source ?? ""] ?? t.source ?? "Tidak tercatat"}
+                      {labelSumber(t.source)}
                     </Badge>
                   </td>
                   <td className="px-4 py-3 align-top">
@@ -736,9 +734,7 @@ export default function HalamanLogTransaksi() {
                     {detail.transaksi.metode_bayar ?? "Tidak tercatat"}
                   </BarisKunci>
                   <BarisKunci label="Sumber">
-                    {SUMBER_LABEL[detail.transaksi.source ?? ""] ??
-                      detail.transaksi.source ??
-                      "Tidak tercatat"}
+                    {labelSumber(detail.transaksi.source)}
                   </BarisKunci>
                   <BarisKunci label="Pencatat">
                     {detail.transaksi.dicatat_oleh_nama ?? "Sistem"}

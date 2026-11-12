@@ -17,6 +17,7 @@ import { DialogCatatPoinKitapos } from "@/components/dialog-catat-poin-kitapos";
 import { createClient } from "@/lib/supabase/client";
 import { ambilSemua } from "@/lib/supabase/ambil-semua";
 import { NILAI_POIN } from "@/lib/poin";
+import { namaBerkasBertanggal, susunCsv, unduhCsv } from "@/lib/ekspor-csv";
 import {
   cocokCari,
   formatWhatsapp,
@@ -55,6 +56,7 @@ import {
   ArchiveRestore,
   CalendarDays,
   Clock3,
+  Download,
   ExternalLink,
   Loader2,
   MessageCircle,
@@ -372,6 +374,45 @@ export default function PelangganPage() {
     [daftarTampil, query, saringan, hariIni],
   );
 
+  /**
+   * Ekspor CSV mengikuti penyaring yang sedang aktif.
+   *
+   * Memakai `hasil` (bukan `daftar`) supaya yang diunduh persis sama dengan
+   * yang terlihat di layar. Kalau pengguna sedang menyaring "poin mau hangus",
+   * CSV-nya berisi irisan itu saja, bukan seluruh pelanggan.
+   */
+  function eksporPelanggan() {
+    if (hasil.length === 0) {
+      toast.info("Tidak ada pelanggan untuk diekspor pada penyaring ini.");
+      return;
+    }
+
+    const isi = susunCsv(
+      [
+        "Nama",
+        "WhatsApp",
+        "Poin",
+        "Tanggal Lahir",
+        "Terdaftar",
+        "Status",
+        "Alasan Arsip",
+      ],
+      hasil.map((p) => [
+        p.nama,
+        formatWhatsapp(p.whatsapp),
+        p.poin,
+        p.tgl_lahir ?? "",
+        p.created_at.slice(0, 10),
+        p.diarsipkan_pada ? "Diarsipkan" : "Aktif",
+        p.alasan_arsip ?? "",
+      ]),
+    );
+
+    const dasar = lihatArsip ? "pelanggan-arsip" : "pelanggan";
+    unduhCsv(namaBerkasBertanggal(dasar), isi);
+    toast.success(`${hasil.length} pelanggan diekspor ke CSV.`);
+  }
+
   /** Kembalikan daftar ke keadaan utuh: hapus kata kunci dan penyaring. */
   function bersihkanPencarian() {
     setQuery("");
@@ -466,6 +507,25 @@ export default function PelangganPage() {
           aria-label="Muat ulang daftar"
         >
           <RefreshCw className={memuat ? "animate-spin" : undefined} />
+        </Button>
+        {/*
+          Ekspor CSV mengikuti apa yang sedang tampil: kalau penyaring lencana
+          aktif, yang diekspor hanya irisan itu. Ini yang dibutuhkan kerja
+          segmentasi, bukan selalu seisi tabel.
+        */}
+        <Button
+          variant="outline"
+          className="h-11 gap-2 font-semibold"
+          onClick={eksporPelanggan}
+          disabled={hasil.length === 0}
+          title={
+            hasil.length === 0
+              ? "Tidak ada pelanggan pada penyaring ini"
+              : `Ekspor ${hasil.length} pelanggan ke CSV`
+          }
+        >
+          <Download className="h-4 w-4" />
+          Ekspor CSV
         </Button>
         <Button
           variant="outline"

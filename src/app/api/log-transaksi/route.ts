@@ -23,13 +23,7 @@ import { NextResponse } from "next/server";
 import { wajibAdmin } from "@/lib/supabase/izin-admin";
 import { getKlienAdmin } from "@/lib/supabase/admin";
 import { ambilSemua } from "@/lib/supabase/ambil-semua";
-
-const SUMBER_VALID = [
-  "crm_manual",
-  "majoo_import",
-  "majoo_parallel",
-  "csv_import",
-] as const;
+import { sumberDikenal } from "@/lib/sumber";
 
 const STATUS_VALID = [
   "terhubung",
@@ -117,10 +111,11 @@ export async function GET(request: Request) {
   const dari = param.get("dari") ?? "";
   const sampai = param.get("sampai") ?? "";
 
-  if (
-    source &&
-    !SUMBER_VALID.includes(source as (typeof SUMBER_VALID)[number])
-  ) {
+  // Daftar sumber yang sah tinggal di @/lib/sumber, dipakai bersama halaman
+  // Log Transaksi, Analitik, dan Dashboard. Sebelumnya daftar ini ditulis
+  // ulang di tiga tempat dan `crm_pos` tidak ikut, sehingga melakukan filter
+  // ke sumber itu dijawab HTTP 400 padahal datanya ada.
+  if (source && !sumberDikenal(source)) {
     return NextResponse.json({ error: "Filter source tidak dikenali." }, { status: 400 });
   }
   if (

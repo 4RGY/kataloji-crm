@@ -14,6 +14,7 @@ SUITES=(
   "scripts/uji-dashboard-grafik.mts"
   "scripts/uji-loyalitas-tampilan.mts"
   "scripts/uji-analitik.mts"
+  "scripts/uji-sumber-csv.mts"
   "scripts/uji-campaign.mts"
   "scripts/uji-laporan-penjualan.mts"
   "scripts/uji-laporan-penjualan-pdf.mts"

@@ -10,6 +10,7 @@
 // ============================================================
 
 import { hariLaporanAtauNull } from "./hari-laporan";
+import { jamKedatanganDiketahui } from "./sumber";
 
 export interface TransaksiAnalitik {
   id: string;
@@ -28,25 +29,15 @@ export interface TransaksiAnalitik {
 }
 
 /**
- * Sumber yang JAM transaksinya benar-benar diketahui.
- *
- * Kasir yang mencatat saat pelanggan membayar (crm_manual, majoo_parallel)
- * menghasilkan created_at yang berarti jam kedatangan. Impor Majoo dan CSV
- * hanya membawa TANGGAL laporan, sehingga created_at-nya adalah jam impor:
- * sembilan struk yang diimpor sekaligus semuanya berstempel jam yang sama.
- * Jam itu bukan jam ramai, jadi tidak boleh ikut dihitung.
- */
-const SUMBER_JAM_DIKETAHUI = new Set(["crm_manual", "majoo_parallel"]);
-
-/**
  * Apakah jam sebuah transaksi benar-benar jam kedatangan pelanggan.
  *
- * Transaksi lama tanpa `source` dianggap TIDAK diketahui: menebaknya sebagai
- * jam kedatangan berarti menampilkan jam impor sebagai jam ramai.
+ * Daftar sumbernya sekarang tinggal di `./sumber` supaya halaman Analitik,
+ * Log Transaksi, dan Dashboard tidak lagi punya jawaban berbeda atas
+ * pertanyaan yang sama. Lihat catatan di sana soal kenapa `crm_pos` ikut
+ * dihitung dan transaksi lama tanpa `source` tidak.
  */
 export function jamTransaksiDiketahui(t: TransaksiAnalitik): boolean {
-  const s = (t.source ?? "").trim();
-  return SUMBER_JAM_DIKETAHUI.has(s);
+  return jamKedatanganDiketahui(t);
 }
 
 export interface PelangganAnalitik {

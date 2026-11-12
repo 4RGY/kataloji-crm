@@ -8,6 +8,8 @@
 // diuji dan tidak berubah sendiri saat bulan berganti.
 // ============================================================
 
+import { jamKedatanganDiketahui } from "./sumber";
+
 /**
  * Rentang jam operasional yang ditampilkan pada grafik jam ramai.
  *
@@ -84,11 +86,11 @@ export interface BatangJam {
 
 /**
  * Sumber yang JAM kedatangannya benar-benar diketahui (kasir mencatat saat itu).
- */
-const SUMBER_JAM_DIKETAHUI = new Set(["crm_manual", "majoo_parallel", "crm_pos"]);
-
-/**
- * Apakah jam sebuah transaksi berarti jam kedatangan pelanggan.
+ *
+ * Definisinya ada di `./sumber` dan hanya diteruskan di sini, supaya halaman
+ * Dashboard, Analitik, dan Log Transaksi memakai jawaban yang sama. Jangan
+ * tulis ulang daftarnya di sini: dulu daftar ini ditulis di tiga berkas dan
+ * `crm_pos` tertinggal di dua di antaranya.
  *
  * Transaksi hasil impor laporan hanya membawa TANGGAL, sehingga created_at-nya
  * adalah jam impor: struk yang diimpor sekaligus berstempel jam yang sama.
@@ -96,9 +98,7 @@ const SUMBER_JAM_DIKETAHUI = new Set(["crm_manual", "majoo_parallel", "crm_pos"]
  * mengimpor, bukan jam kedai ramai. Transaksi tanpa `source` (data lama)
  * dianggap tidak diketahui: lebih jujur daripada menebaknya.
  */
-export function jamKedatanganDiketahui(t: { source?: string | null }): boolean {
-  return SUMBER_JAM_DIKETAHUI.has((t.source ?? "").trim());
-}
+export { jamKedatanganDiketahui };
 
 /**
  * Susun sebaran transaksi per jam untuk grafik jam ramai.

@@ -22,6 +22,7 @@ import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
 import { ReceiptText, Sparkles, TicketMinus, Wallet, ArrowDownRight, ArrowUpRight, Hash } from "lucide-react";
 import { KitaposPemilihPelanggan, type PelangganSimple } from "@/components/kitapos-pemilih-pelanggan";
+import { MIN_REDEEM, NILAI_POIN, POIN_PER_RUPIAH, hitungPoin } from "@/lib/poin";
 
 interface Props {
   open: boolean;
@@ -30,8 +31,17 @@ interface Props {
   onBerhasil?: () => void;
 }
 
-const POIN_PER_RUPIAH = 20000;
-const NILAI_PER_POIN = 1000;
+/**
+ * Metode bayar yang diizinkan kolom transaksi.metode_bayar.
+ * Lihat CHECK constraint di supabase/pos-menu-promo.sql:169.
+ */
+const METODE_BAYAR = [
+  { nilai: "tunai", label: "Tunai" },
+  { nilai: "qris", label: "QRIS" },
+  { nilai: "debit", label: "Debit" },
+] as const;
+
+type MetodeBayar = (typeof METODE_BAYAR)[number]["nilai"];
 
 export function DialogCatatPoinKitapos({
   open,
@@ -46,6 +56,11 @@ export function DialogCatatPoinKitapos({
   );
   const [nominalStr, setNominalStr] = useState("");
   const [noStruk, setNoStruk] = useState("");
+  const [metode, setMetode] = useState<MetodeBayar>("tunai");
+  // Nama item dari struk. Opsional: kalau kasir tidak mengisinya, transaksi
+  // tetap tersimpan dengan satu baris keterangan, bukan item palsu bernama
+  // "Transaksi KITAPOS" yang mengotori laporan menu teratas.
+  const [namaItem, setNamaItem] = useState("");
   const [poinTukar, setPoinTukar] = useState(0);
   const [menyimpan, setMenyimpan] = useState(false);
   const [activeTab, setActiveTab] = useState<"earn" | "redeem">("earn");
@@ -95,11 +110,14 @@ export function DialogCatatPoinKitapos({
   }, [activeTab, pelangganTerpilihId, refreshPelanggan]);
 
   const nominal = parseInt(nominalStr.replace(/\D/g, ""), 10) || 0;
-  const poinDidapat = Math.floor(nominal / POIN_PER_RUPIAH);
-  const nilaiRupiahPoin = poinDidapat * NILAI_PER_POIN;
+  // Pakai fungsi resmi dari lib/poin, bukan rumus salinan. Dulu dialog punya
+  // POIN_PER_RUPIAH sendiri, jadi preview bisa beda dengan yang disimpan
+  // trigger database begitu aturan poin berubah.
+  const poinDidapat = hitungPoin(nominal);
+  const nilaiRupiahPoin = poinDidapat * NILAI_POIN;
 
   const poinTersedia = pelangganTerpilih?.poin ?? 0;
-  const nilaiRupiahTukar = poinTukar * NILAI_PER_POIN;
+  const nilaiRupiahTukar = poinTukar * NILAI_POIN;
 
   function tambahNominal(n: number) {
     setNominalStr(String(nominal + n));
@@ -142,16 +160,25 @@ export function DialogCatatPoinKitapos({
         poin_didapat: poinDidapat,
         poin_dipakai: 0,
         source: "crm_pos",
-        metode_bayar: "qris",
+        // Dulu "qris" ditulis tetap di sini, jadi komposisi metode bayar di
+        // Analitik selalu 100% QRIS walau aslinya campur tunai. Sekarang
+        // diambil dari pilihan kasir.
+        metode_bayar: metode,
         external_ref: externalRef,
-        items: [
-          {
-            nama: "Transaksi KITAPOS",
-            qty: 1,
-            harga_satuan: nominal,
-            subtotal: nominal,
-          },
-        ],
+        // Item diisi nama barang dari struk bila kasir mengetiknya. Kalau
+        // tidak, dikosongkan saja: analitik "menu teratas" lebih baik tidak
+        // menghitung transaksi ini daripada menghitung baris palsu
+        // "Transaksi KITAPOS" yang tidak pernah ada di menu.
+        items: namaItem.trim()
+          ? [
+              {
+                nama: namaItem.trim(),
+                qty: 1,
+                harga_satuan: nominal,
+                subtotal: nominal,
+              },
+            ]
+          : [],
         dicatat_oleh: user?.id ?? null,
         dicatat_oleh_nama: profil?.nama ?? null,
         dicatat_pada: new Date().toISOString(),
@@ -178,11 +205,11 @@ export function DialogCatatPoinKitapos({
       return;
     }
     if (poinTukar <= 0) {
-      toast.error("Masukkan jumlah poin yang ingin ditukar (minimal 5 poin).");
+      toast.error(`Masukkan jumlah poin yang ingin ditukar (minimal ${MIN_REDEEM} poin).`);
       return;
     }
-    if (poinTukar < 5) {
-      toast.error("Minimal tukar poin adalah 5 poin.");
+    if (poinTukar < MIN_REDEEM) {
+      toast.error(`Minimal tukar poin adalah ${MIN_REDEEM} poin.`);
       return;
     }
     if (poinTukar > poinTersedia) {
@@ -338,6 +365,49 @@ export function DialogCatatPoinKitapos({
               />
             </div>
 
+            {/* Metode Bayar */}
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold">Metode Bayar</Label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {METODE_BAYAR.map((m) => (
+                  <button
+                    key={m.nilai}
+                    type="button"
+                    onClick={() => setMetode(m.nilai)}
+                    aria-pressed={metode === m.nilai}
+                    className={`h-11 rounded-md border text-[12px] font-semibold transition-colors ${
+                      metode === m.nilai
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Sesuai struk KITAPOS. Dipakai untuk komposisi metode bayar di Analitik.
+              </p>
+            </div>
+
+            {/* Nama Item (Opsional) */}
+            <div className="space-y-1.5">
+              <Label htmlFor="item" className="text-xs font-semibold text-muted-foreground">
+                Nama Item (Opsional)
+              </Label>
+              <Input
+                id="item"
+                className="h-11 text-[13px]"
+                placeholder="cth. Kopi Susu Gula Aren"
+                value={namaItem}
+                onChange={(e) => setNamaItem(e.target.value)}
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Kosongkan kalau struk berisi banyak item. Laporan menu teratas hanya
+                menghitung transaksi yang itemnya diisi.
+              </p>
+            </div>
+
             {/* Kotak Perhitungan Poin */}
             <div className="rounded-lg border border-primary/20 bg-primary/5 p-4">
               <div className="flex items-center justify-between">
@@ -350,8 +420,8 @@ export function DialogCatatPoinKitapos({
               </div>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
                 {poinDidapat > 0
-                  ? `Setara potongan belanja Rp ${nilaiRupiahPoin.toLocaleString("id-ID")} (Rp 20.000 = 1 poin).`
-                  : "Minimal belanja Rp 20.000 untuk mendapatkan poin."}
+                  ? `Setara potongan belanja Rp ${nilaiRupiahPoin.toLocaleString("id-ID")} (Rp ${POIN_PER_RUPIAH.toLocaleString("id-ID")} = 1 poin).`
+                  : `Minimal belanja Rp ${POIN_PER_RUPIAH.toLocaleString("id-ID")} untuk mendapatkan poin.`}
               </p>
             </div>
           </TabsContent>
@@ -376,7 +446,7 @@ export function DialogCatatPoinKitapos({
                   </span>
                 </div>
                 <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  1 poin = Rp 1.000 · Minimal tukar 5 poin · Maksimal {poinTersedia} poin
+                  1 poin = Rp {NILAI_POIN.toLocaleString("id-ID")} · Minimal tukar {MIN_REDEEM} poin · Maksimal {poinTersedia} poin
                 </p>
               </div>
             )}
@@ -463,9 +533,9 @@ export function DialogCatatPoinKitapos({
               </div>
             )}
 
-            {pelangganTerpilih && poinTersedia < 5 && (
+            {pelangganTerpilih && poinTersedia < MIN_REDEEM && (
               <p className="text-center text-[11px] text-muted-foreground">
-                Poin tidak cukup untuk ditukar (minimal 5 poin). Saat ini: {poinTersedia} poin.
+                Poin tidak cukup untuk ditukar (minimal {MIN_REDEEM} poin). Saat ini: {poinTersedia} poin.
               </p>
             )}
           </TabsContent>
@@ -489,7 +559,7 @@ export function DialogCatatPoinKitapos({
               menyimpan ||
               (activeTab === "earn"
                 ? !pelangganTerpilih || nominal <= 0
-                : !pelangganTerpilih || poinTukar <= 0 || poinTukar < 5 || poinTukar > poinTersedia)
+                : !pelangganTerpilih || poinTukar <= 0 || poinTukar < MIN_REDEEM || poinTukar > poinTersedia)
             }
           >
             {menyimpan
