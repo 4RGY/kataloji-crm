@@ -3,51 +3,41 @@
 // ============================================================
 // POST /api/cron/sapu-poin
 //
-// Menjalankan dua tugas pemeliharaan yang selama ini tidak pernah dipanggil
-// siapa pun:
+// Menjalankan sapu poin kedaluwarsa: menulis baris 'hangus' ke ledger_poin
+// untuk batch earn yang kedaluwarsa_pada sudah lewat, lalu nolkan sisa
+// batch asal. Tanpa ini, laporan arus poin (terbit/ditukar/hangus) selalu
+// menunjukkan hangus = 0.
 //
-//   1. hanguskan_poin() -- menulis baris 'expire' ke point_ledger untuk batch
-//      earn yang tanggal kedaluwarsanya sudah lewat, lalu menolkan sisanya.
-//      Tanpa ini, kolom `sisa` dan tabel ledger tidak pernah mencerminkan
-//      kenyataan, sehingga laporan "arus poin" (terbit / ditukar / hangus)
-//      selalu menunjukkan hangus = 0.
+// CATATAN DESAIN vs Supabase:
+// Skema SQLite membuang kolom cache `pelanggan.poin` — saldo SELALU
+// dihitung dari ledger (view saldo_pelanggan). Karena itu langkah
+// "samakan cache" pada versi Supabase tidak ada padanannya di sini.
+// Respons tetap memuat pelanggan_diperiksa dan cache_diperbaiki (kosong)
+// agar bentuk kontrak untuk pemanggil cron tidak berubah.
 //
-//   2. Menyamakan cache `pelanggan.poin` dengan `saldo_poin()`.
-//      Cache ini bisa melenceng karena beberapa jalur penulisan ledger
-//      berbeda menyentuh tabel tanpa memperbarui cache. Contoh nyata di
-//      produksi: seorang pelanggan punya cache 5 poin sementara ledger sudah
-//      nol, sehingga UI menampilkan poin yang tidak bisa ditukar. Ledger
-//      adalah sumber kebenaran; cache hanya bayangan.
+// Aman dijalankan berulang: hanguskanPoin() hanya menyentuh batch yang
+// kedaluwarsa_pada <= hari ini.
 //
-// CATATAN PENTING SOAL PEMAKAIAN POIN:
-// `saldo_poin()` sudah mengecualikan batch yang lewat tanggal kedaluwarsa,
-// jadi pelanggan TIDAK bisa menukar poin basi walau penyapu ini mati.
-// Tugas penyapu adalah kebenaran pembukuan (baris 'expire' benar-benar ada),
-// bukan mencegah kecurangan penukaran.
-//
-// Aman dijalankan berulang: hanguskan_poin() hanya menyentuh batch yang
-// tanggalnya sudah lewat, dan penyamaan cache bersifat idempoten.
-//
-// Otorisasi: dua bentuk diterima, keduanya dibandingkan dengan CRON_SECRET.
+// Otorisasi: dua bentuk diterima, keduanya dibandingkan dengan CRON_SECRET
+// memakai timing-safe compare (anti timing attack):
 //   - `Authorization: Bearer <CRON_SECRET>` -- bentuk bawaan Vercel Cron.
-//   - `x-cron-secret: <CRON_SECRET>`       -- untuk pemanggil manual/luar.
-// Kalau CRON_SECRET belum diisi, route menolak semua permintaan (fail closed)
-// supaya tidak menjadi endpoint terbuka yang bisa menghanguskan poin
-// seluruh pelanggan.
+//   - `x-cron-secret: <CRON_SECRET>`        -- untuk pemanggil manual/luar.
+// Kalau CRON_SECRET belum diisi / terlalu pendek, route menolak semua
+// permintaan (fail closed) supaya tidak jadi endpoint terbuka yang bisa
+// menghanguskan poin seluruh pelanggan.
 //
-// Metode: GET (dipakai Vercel Cron) dan POST (panggilan manual). Keduanya
-// menjalankan logika yang sama.
+// Metode: GET (Vercel Cron) dan POST (manual), logika sama.
 // ============================================================
 
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
-import { adaKunciAdmin, getKlienAdmin } from "@/lib/supabase/admin";
-import { ambilSemua } from "@/lib/supabase/ambil-semua";
+import { getDb, tanggalHariIni } from "@/lib/db";
+import { hanguskanPoin } from "@/lib/db/poin";
 
 /** Bandingkan dua string tanpa membocorkan panjang/isi lewat waktu respons. */
 function samaAman(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, "utf8");
-  const bufB = Buffer.from(b, "utf8");
+  const bufA = new Uint8Array(Buffer.from(a, "utf8"));
+  const bufB = new Uint8Array(Buffer.from(b, "utf8"));
   if (bufA.length !== bufB.length) return false;
   return timingSafeEqual(bufA, bufB);
 }
@@ -61,8 +51,6 @@ function secretDikirim(request: Request): string | null {
   const langsung = request.headers.get("x-cron-secret");
   return langsung && langsung.length > 0 ? langsung : null;
 }
-
-type BarisPelanggan = { id: string; nama: string; poin: number | null };
 
 async function jalankanSapu(request: Request) {
   const rahasia = process.env.CRON_SECRET;
@@ -79,101 +67,30 @@ async function jalankanSapu(request: Request) {
     return NextResponse.json({ error: "Tidak berwenang." }, { status: 401 });
   }
 
-  if (!adaKunciAdmin()) {
-    return NextResponse.json(
-      { error: "Kunci service role belum diisi di server." },
-      { status: 503 },
-    );
-  }
-
-  const admin = getKlienAdmin();
-  const hariIni = new Date().toISOString().slice(0, 10);
+  const db = getDb();
+  const hariIni = tanggalHariIni();
 
   // ---------- 1. Sapu poin yang sudah kedaluwarsa ----------
-  const { data: hasilHangus, error: errorHangus } = await admin.rpc(
-    "hanguskan_poin",
-    { p_tanggal: hariIni },
-  );
-
-  if (errorHangus) {
-    console.error(
-      "[sapu poin] hanguskan_poin gagal",
-      errorHangus.code,
-      errorHangus.message,
-    );
-    return NextResponse.json(
-      { error: "Gagal menyapu poin kedaluwarsa." },
-      { status: 500 },
-    );
+  let poinHangus = 0;
+  try {
+    poinHangus = hanguskanPoin(hariIni).poin_hangus;
+  } catch (e) {
+    console.error("[sapu poin] hanguskan_poin gagal", e);
+    return NextResponse.json({ error: "Gagal menyapu poin kedaluwarsa." }, { status: 500 });
   }
 
-  const poinHangus =
-    typeof hasilHangus === "number" ? hasilHangus : Number(hasilHangus) || 0;
-
-  // ---------- 2. Samakan cache pelanggan.poin dengan ledger ----------
-  const {
-    data: daftarPelanggan,
-    error: errorPelanggan,
-    terpotong,
-  } = await ambilSemua<BarisPelanggan>((dari, sampai) =>
-    admin
-      .from("pelanggan")
-      .select("id, nama, poin")
-      .order("id", { ascending: true })
-      .range(dari, sampai),
-  );
-
-  if (errorPelanggan) {
-    console.error("[sapu poin] baca pelanggan gagal", errorPelanggan);
-    return NextResponse.json(
-      { error: "Gagal membaca daftar pelanggan." },
-      { status: 500 },
-    );
-  }
-  if (terpotong) {
-    console.warn("[sapu poin] daftar pelanggan terpotong di batas aman");
-  }
-
-  const cacheDiperbaiki: Array<{ nama: string; dari: number; jadi: number }> = [];
-  let gagalPerbaiki = 0;
-
-  for (const p of daftarPelanggan) {
-    const { data: saldo, error: errorSaldo } = await admin.rpc("saldo_poin", {
-      p_pelanggan_id: p.id,
-    });
-    if (errorSaldo) {
-      gagalPerbaiki++;
-      continue;
-    }
-    const angka = typeof saldo === "number" ? saldo : Number(saldo);
-    if (!Number.isFinite(angka)) {
-      gagalPerbaiki++;
-      continue;
-    }
-
-    const cacheSekarang = p.poin ?? 0;
-    if (angka === cacheSekarang) continue;
-
-    const { error: errorUpdate } = await admin
-      .from("pelanggan")
-      .update({ poin: angka })
-      .eq("id", p.id);
-
-    if (errorUpdate) {
-      gagalPerbaiki++;
-      console.error("[sapu poin] gagal samakan cache", p.nama, errorUpdate.message);
-      continue;
-    }
-    cacheDiperbaiki.push({ nama: p.nama, dari: cacheSekarang, jadi: angka });
-  }
+  // ---------- 2. (Tidak ada) Samakan cache pelanggan.poin ----------
+  // Skema SQLite membuang kolom cache; saldo dihitung dari ledger. Kita
+  // tetap hitung jumlah pelanggan agar kontrak respons tidak berubah.
+  const baris = db.prepare(`SELECT COUNT(*) AS n FROM pelanggan`).get() as { n: number };
 
   return NextResponse.json({
     ok: true,
     tanggal: hariIni,
     poin_hangus: poinHangus,
-    pelanggan_diperiksa: daftarPelanggan.length,
-    cache_diperbaiki: cacheDiperbaiki,
-    gagal_perbaiki: gagalPerbaiki,
+    pelanggan_diperiksa: Number(baris.n) || 0,
+    cache_diperbaiki: [],
+    gagal_perbaiki: 0,
   });
 }
 

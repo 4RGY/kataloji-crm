@@ -52,3 +52,15 @@ supabase/.temp/
 
 # hasil download / artefak uji sekali pakai di root
 /cek-download.xlsx
+
+# baseline export Supabase: berisi PII pelanggan (nama, no WA) — JANGAN commit
+/scripts/supabase_export/
+__pycache__/
+*.pyc
+
+# database hasil migrasi D1: berisi PII pelanggan (nama, no WA) — JANGAN commit
+# dibuat ulang lewat: python d1/init_db.py && python d1/import_baseline.py
+/d1/*.db
+/d1/*.db-journal
+# pemetaan UUID lama -> ID baru (berisi referensi data) — JANGAN commit
+/d1/id_map.json

@@ -1,0 +1,19 @@
+name = "kataloji-crm"
+compatibility_date = "2024-09-23"
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = ".vercel/output/static"
+
+# ============================================================
+# D1 Database Binding
+# ============================================================
+# CRM Kataloji menggunakan Cloudflare D1 untuk data bisnis.
+# Auth tetap Supabase Auth (client-side + edge middleware).
+#
+# ID database akan diisi otomatis setelah `wrangler d1 create`.
+# Jalankan: npx wrangler d1 create kataloji-crm
+# ============================================================
+
+[[d1_databases]]
+binding = "DB"
+database_name = "kataloji-crm"
+database_id = "D1_DATABASE_ID_HERE"
