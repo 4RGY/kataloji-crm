@@ -4,7 +4,6 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { ambilSemua } from "@/lib/supabase/ambil-semua";
 import { catatGalat, pesanGalat } from "@/lib/pesan-galat";
 import { NILAI_POIN } from "@/lib/poin";
 import { formatWhatsapp } from "@/lib/pelanggan";
@@ -133,43 +132,24 @@ function IsiCampaign() {
       return { ditolak: true as const, role };
     }
 
-    const [hasilPelanggan, hasilTransaksi, hasilLedger] = await Promise.all([
-      ambilSemua<BarisPelanggan>((dari, sampai) =>
-        supabase
-          .from("pelanggan")
-          .select("id, nama, whatsapp, tgl_lahir")
-          .order("created_at", { ascending: false })
-          .range(dari, sampai),
-      ),
-      ambilSemua<BarisTransaksi>((dari, sampai) =>
-        supabase
-          .from("transaksi")
-          .select("pelanggan_id, created_at")
-          .order("created_at", { ascending: false })
-          .range(dari, sampai),
-      ),
-      ambilSemua<BarisLedger>((dari, sampai) =>
-        supabase
-          .from("point_ledger")
-          .select("pelanggan_id, tipe, sisa, kedaluwarsa_pada")
-          .order("created_at", { ascending: false })
-          .range(dari, sampai),
-      ),
-    ]);
-
-    const hasilKirim = await supabase
-      .from("campaign_kirim")
-      .select("pelanggan_id, segmen, dikirim_pada");
+    // Data campaign diambil lewat /api/campaign (dispatcher backend), bukan
+    // query Supabase langsung dari browser. Penolakan peran tetap di server.
+    const res = await fetch("/api/campaign", { cache: "no-store" });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json?.error || "Gagal memuat data campaign");
 
     return {
       ditolak: false as const,
       role,
-      hasilPelanggan,
-      hasilTransaksi,
-      hasilLedger,
-      hasilKirim,
+      hasilPelanggan: { data: (json.pelanggan || []) as BarisPelanggan[], error: null },
+      hasilTransaksi: { data: (json.transaksi || []) as BarisTransaksi[], error: null },
+      hasilLedger: { data: (json.ledger || []) as BarisLedger[], error: null },
+      hasilKirim: {
+        data: (json.terkirim || []) as { pelanggan_id: string; segmen: string; dikirim_pada: string }[],
+        error: json.tabelSiap ? null : { message: "Tabel campaign_kirim belum siap." },
+      },
     };
-  }, [supabase]);
+  }, []);
 
   type HasilMuat = Awaited<ReturnType<typeof ambilSemuaData>>;
 
@@ -329,17 +309,22 @@ function IsiCampaign() {
       return;
     }
 
-    const { error } = await supabase.from("campaign_kirim").insert({
-      pelanggan_id: orang.id,
-      segmen,
-      pesan: isi,
-      dikirim_oleh: uid,
+    const res = await fetch("/api/campaign", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pelanggan_id: orang.id,
+        segmen,
+        pesan: isi,
+        dikirim_oleh: uid,
+      }),
     });
+    const json = await res.json();
 
-    if (error) {
-      catatGalat("campaign catat", error);
+    if (!res.ok) {
+      catatGalat("campaign catat", json?.error);
       toast.error("WhatsApp terbuka, tetapi pengirimannya belum tercatat.", {
-        description: pesanGalat(error, "Coba catat ulang lewat tombol Kirim."),
+        description: pesanGalat(json?.error, "Coba catat ulang lewat tombol Kirim."),
       });
     } else {
       setTerkirim((lama) => [
