@@ -59,10 +59,10 @@ async function cariPelangganByKode(
 ): Promise<string | null> {
   const { data } = await admin
     .from("pelanggan")
-    .select("id")
+    .select("id_pelanggan")
     .eq("kode_majoo", kode)
     .maybeSingle();
-  return (data?.id as string | undefined) ?? null;
+  return (data?.id_pelanggan as string | undefined) ?? null;
 }
 
 // ---------- Tulis pelanggan ----------
@@ -90,7 +90,7 @@ async function tulisPelanggan(
   const kolom = {
     kode_majoo: b.kode_majoo,
     nama: b.nama,
-    whatsapp: wa.normal,
+    nomor_whatsapp: wa.normal,
     tgl_lahir: b.tgl_lahir || null,
     jenis_kelamin: b.jenis_kelamin || null,
     email: b.email || null,
@@ -127,7 +127,7 @@ async function ambilTransaksiTerkait(
 ): Promise<BarisTransaksiTerkait | null> {
   const { data } = await admin
     .from("transaksi")
-    .select("id, pelanggan_id, status_pencocokan")
+    .select("id_transaksi, id_pelanggan, status_pencocokan")
     .eq("external_ref", ref)
     .maybeSingle();
   return data as BarisTransaksiTerkait | null;
@@ -170,7 +170,7 @@ async function tulisTransaksi(
     // dilakukan trigger hitung_poin_transaksi (INSERT) / di bawah (UPDATE).
     kode_pelanggan_majoo: b.kode_pelanggan_majoo || null,
     nama_pelanggan_majoo: b.nama_pelanggan_majoo || null,
-    source: "majoo_import",
+    sumber: "majoo_import",
     dicatat_oleh_nama: PENCATAT_IMPOR,
   };
 

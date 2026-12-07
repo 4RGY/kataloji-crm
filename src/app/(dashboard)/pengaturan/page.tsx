@@ -11,8 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 
 interface SettingRow {
-  key: string;
-  value: string;
+  kunci: string;
+  nilai: string;
   keterangan: string | null;
 }
 
@@ -93,8 +93,8 @@ export default function HalamanPengaturan() {
     setLoading(true);
     const { data, error } = await supabase
       .from("settings")
-      .select("key, value, keterangan")
-      .order("key");
+      .select("kunci, nilai, keterangan")
+      .order("kunci");
     if (error) {
       toast.error(pesanGalat(error, "Gagal memuat pengaturan"));
       setLoading(false);
@@ -103,8 +103,8 @@ export default function HalamanPengaturan() {
     const map: Record<string, SettingRow> = {};
     const origMap: Record<string, string> = {};
     for (const row of data || []) {
-      map[row.key] = row;
-      origMap[row.key] = row.value;
+      map[row.kunci] = row;
+      origMap[row.kunci] = row.nilai;
     }
     setSettings(map);
     setOriginal(origMap);
@@ -118,20 +118,20 @@ export default function HalamanPengaturan() {
     })();
   }, [muatProfil, muatSettings]);
 
-  function ubah(key: string, value: string) {
+  function ubah(kunci: string, nilai: string) {
     setSettings((prev) => ({
       ...prev,
-      [key]: { ...prev[key], value },
+      [kunci]: { ...prev[kunci], nilai },
     }));
   }
 
   const adaPerubahan = Object.keys(settings).some(
-    (k) => settings[k]?.value !== original[k],
+    (k) => settings[k]?.nilai !== original[k],
   );
 
   async function simpan() {
     const perubahan = Object.keys(settings).filter(
-      (k) => settings[k]?.value !== original[k],
+      (k) => settings[k]?.nilai !== original[k],
     );
     if (perubahan.length === 0) {
       toast.info("Tidak ada perubahan");
@@ -142,8 +142,8 @@ export default function HalamanPengaturan() {
       for (const key of perubahan) {
         const { error } = await supabase
           .from("settings")
-          .update({ value: settings[key].value, updated_at: new Date().toISOString() })
-          .eq("key", key);
+          .update({ nilai: settings[key].nilai, diubah_pada: new Date().toISOString() })
+          .eq("kunci", key);
         if (error) throw error;
       }
       toast.success(`${perubahan.length} pengaturan disimpan`);
@@ -183,7 +183,7 @@ export default function HalamanPengaturan() {
         </Label>
         <Input
           id={`set-${key}`}
-          value={row.value}
+          value={row.nilai}
           onChange={(e) => {
             const val = isNumeric
               ? e.target.value.replace(/[^0-9]/g, "")

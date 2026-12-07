@@ -43,6 +43,16 @@ const METODE_BAYAR = [
 
 type MetodeBayar = (typeof METODE_BAYAR)[number]["nilai"];
 
+/** Map baris pelanggan skema Indonesia ke tipe PelangganSimple (field English). */
+function adaptPelanggan(b: { id_pelanggan: string; nama: string; nomor_whatsapp: string | null; poin?: number | null }): PelangganSimple {
+  return {
+    id: b.id_pelanggan,
+    nama: b.nama,
+    whatsapp: b.nomor_whatsapp ?? "",
+    poin: b.poin ?? 0,
+  };
+}
+
 export function DialogCatatPoinKitapos({
   open,
   onOpenChange,
@@ -71,8 +81,8 @@ export function DialogCatatPoinKitapos({
     if (!pelangganTerpilihId) return;
     const { data } = await supabase
       .from("pelanggan")
-      .select("id, nama, whatsapp, poin")
-      .eq("id", pelangganTerpilihId)
+      .select("id_pelanggan, nama, nomor_whatsapp, poin")
+      .eq("id_pelanggan", pelangganTerpilihId)
       .maybeSingle();
     if (data) {
       setPelangganTerpilih((saatIni) =>
@@ -89,10 +99,10 @@ export function DialogCatatPoinKitapos({
     (async () => {
       const { data } = await supabase
         .from("pelanggan")
-        .select("id, nama, whatsapp, poin")
+        .select("id_pelanggan, nama, nomor_whatsapp, poin")
         .order("nama", { ascending: true })
         .limit(100);
-      if (aktif && data) setDaftarPelanggan(data);
+      if (aktif && data) setDaftarPelanggan(data.map(adaptPelanggan));
     })();
     return () => {
       aktif = false;
@@ -130,10 +140,10 @@ export function DialogCatatPoinKitapos({
     (async () => {
       const { data } = await supabase
         .from("settings")
-        .select("value")
-        .eq("key", "poin_per_rupiah")
+        .select("nilai")
+        .eq("kunci", "poin_per_rupiah")
         .maybeSingle();
-      const angka = parseInt(data?.value ?? "", 10);
+      const angka = parseInt(data?.nilai ?? "", 10);
       if (aktif && Number.isFinite(angka) && angka > 0) setPoinPerRupiah(angka);
     })();
     return () => {
@@ -179,15 +189,15 @@ export function DialogCatatPoinKitapos({
         noStruk.trim() || `KITAPOS/${Date.now().toString().slice(-6)}`;
 
       const { error } = await supabase.from("transaksi").insert({
-        pelanggan_id: pelangganTerpilih.id,
+        id_pelanggan: pelangganTerpilih.id,
         subtotal: nominal,
         diskon: 0,
         ppn: 0,
         biaya_layanan: 0,
         total: nominal,
         poin_didapat: poinDidapat,
-        poin_dipakai: 0,
-        source: "crm_pos",
+        potongan_poin: 0,
+        sumber: "crm_pos",
         // Dulu "qris" ditulis tetap di sini, jadi komposisi metode bayar di
         // Analitik selalu 100% QRIS walau aslinya campur tunai. Sekarang
         // diambil dari pilihan kasir.

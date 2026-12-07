@@ -23,16 +23,16 @@ import {
 import { Bell, Cake, Clock3, HandCoins } from "lucide-react";
 
 interface BarisPelanggan {
-  id: string;
+  id_pelanggan: string;
   nama: string;
   tgl_lahir: string | null;
 }
 interface BarisTransaksi {
-  pelanggan_id: string | null;
-  created_at: string;
+  id_pelanggan: string | null;
+  dibuat_pada: string;
 }
 interface BarisLedger {
-  pelanggan_id: string;
+  id_pelanggan: string;
   tipe: string;
   sisa: number;
   kedaluwarsa_pada: string | null;
@@ -78,21 +78,21 @@ export function LonceNotifikasi({ className }: { className?: string }) {
       ambilSemua<BarisPelanggan>((dari, sampai) =>
         supabase
           .from("pelanggan")
-          .select("id, nama, tgl_lahir")
-          .order("created_at", { ascending: false })
+          .select("id_pelanggan, nama, tgl_lahir")
+          .order("dibuat_pada", { ascending: false })
           .range(dari, sampai),
       ),
       ambilSemua<BarisTransaksi>((dari, sampai) =>
         supabase
           .from("transaksi")
-          .select("pelanggan_id, created_at")
-          .order("created_at", { ascending: false })
+          .select("id_pelanggan, dibuat_pada")
+          .order("dibuat_pada", { ascending: false })
           .range(dari, sampai),
       ),
       ambilSemua<BarisLedger>((dari, sampai) =>
         supabase
-          .from("point_ledger")
-          .select("pelanggan_id, tipe, sisa, kedaluwarsa_pada")
+          .from("ledger_poin")
+          .select("id_pelanggan, tipe, sisa, kedaluwarsa_pada")
           .order("created_at", { ascending: false })
           .range(dari, sampai),
       ),
@@ -106,31 +106,31 @@ export function LonceNotifikasi({ className }: { className?: string }) {
     const kunjungan = new Map<string, number>();
     const terakhir = new Map<string, string>();
     for (const t of hasilTransaksi.data ?? []) {
-      if (!t.pelanggan_id) continue;
-      kunjungan.set(t.pelanggan_id, (kunjungan.get(t.pelanggan_id) ?? 0) + 1);
-      const lama = terakhir.get(t.pelanggan_id);
-      if (!lama || t.created_at > lama) terakhir.set(t.pelanggan_id, t.created_at);
+      if (!t.id_pelanggan) continue;
+      kunjungan.set(t.id_pelanggan, (kunjungan.get(t.id_pelanggan) ?? 0) + 1);
+      const lama = terakhir.get(t.id_pelanggan);
+      if (!lama || t.dibuat_pada > lama) terakhir.set(t.id_pelanggan, t.dibuat_pada);
     }
 
     const poin = new Map<string, number>();
     const hangus = new Map<string, string>();
     for (const b of hasilLedger.data ?? []) {
       if (!bersaldo(b.tipe) || b.sisa <= 0) continue;
-      poin.set(b.pelanggan_id, (poin.get(b.pelanggan_id) ?? 0) + b.sisa);
+      poin.set(b.id_pelanggan, (poin.get(b.id_pelanggan) ?? 0) + b.sisa);
       if (b.kedaluwarsa_pada) {
-        const lama = hangus.get(b.pelanggan_id);
-        if (!lama || b.kedaluwarsa_pada < lama) hangus.set(b.pelanggan_id, b.kedaluwarsa_pada);
+        const lama = hangus.get(b.id_pelanggan);
+        if (!lama || b.kedaluwarsa_pada < lama) hangus.set(b.id_pelanggan, b.kedaluwarsa_pada);
       }
     }
 
     const sumber: SumberNotif[] = (hasilPelanggan.data ?? []).map((p) => ({
-      id: p.id,
+      id: p.id_pelanggan,
       nama: p.nama,
-      poin: poin.get(p.id) ?? 0,
+      poin: poin.get(p.id_pelanggan) ?? 0,
       tgl_lahir: p.tgl_lahir,
-      kunjungan: kunjungan.get(p.id) ?? 0,
-      terakhirIso: terakhir.get(p.id) ?? null,
-      hangusPada: hangus.get(p.id) ?? null,
+      kunjungan: kunjungan.get(p.id_pelanggan) ?? 0,
+      terakhirIso: terakhir.get(p.id_pelanggan) ?? null,
+      hangusPada: hangus.get(p.id_pelanggan) ?? null,
     }));
 
     return susunNotifikasi(sumber, new Date());

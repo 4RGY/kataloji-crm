@@ -108,7 +108,7 @@ export function PanelAturanPoin({ peran }: Props) {
     // Probe dulu: table ada? Kalau belum migration, seluruh query
     // aturan_poin ditolak PostgREST (404). Jangan biarkan itu terlihat
     // sebagai "data kosong"; bilang keadaannya.
-    const { error: probe } = await supabase.from("aturan_poin").select("id").limit(1);
+    const { error: probe } = await supabase.from("aturan_poin").select("id_aturan").limit(1);
     if (probe) {
       setSiap(false);
       setMemuat(false);
@@ -118,7 +118,7 @@ export function PanelAturanPoin({ peran }: Props) {
       (dari, sampai) =>
         supabase
           .from("aturan_poin")
-          .select("id, mode, nominal, mulai, selesai, keterangan")
+          .select("id_aturan, mode, nominal, mulai, selesai, keterangan")
           .order("mulai", { ascending: true })
           .range(dari, sampai),
     );
