@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { ambilSemua } from "@/lib/supabase/ambil-semua";
+import { pesanGalat } from "@/lib/pesan-galat";
 import {
   periodeMasihBerjalan,
   rentangPeriode,
@@ -71,35 +71,36 @@ export default function HalamanLaporanPenjualan() {
     };
   }, [supabase]);
 
-  // Memuat lewat ambilSemua supaya halaman ini juga aman saat transaksi sudah
-  // lewat seribu baris, dan jujur kalau datanya terpotong.
+  // Data penjualan diambil lewat /api/laporan-penjualan (dispatcher backend)
+  // supaya halaman tidak menembus Supabase langsung. Penanda terpotong tetap
+  // dikirim server agar halaman jujur saat data menembus batas aman.
   const muat = useMemo(
     () => async () => {
-      const hasil = await ambilSemua<TransaksiPenjualan>((dari, sampai) =>
-        supabase
-          .from("transaksi")
-          .select("total, diskon, poin_dipakai, created_at, tanggal_majoo, source")
-          .order("created_at", { ascending: false })
-          .range(dari, sampai),
-      );
-      return hasil;
+      const res = await fetch("/api/laporan-penjualan", { cache: "no-store" });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || "Gagal memuat laporan penjualan");
+      return {
+        data: (json.transaksi || []) as TransaksiPenjualan[],
+        terpotong: Boolean(json.terpotong),
+      };
     },
-    [supabase],
+    [],
   );
 
   useEffect(() => {
     if (!menuUntukPeran(peran).penjualan) return;
     let aktif = true;
     void (async () => {
-      const hasil = await muat();
-      if (!aktif) return;
-      if (hasil.error) {
-        setGalat(hasil.error);
-        setTerpotong(false);
-      } else {
+      try {
+        const hasil = await muat();
+        if (!aktif) return;
         setTransaksi(hasil.data);
         setTerpotong(hasil.terpotong);
         setGalat(null);
+      } catch (e) {
+        if (!aktif) return;
+        setGalat(pesanGalat(e, "Gagal memuat laporan penjualan."));
+        setTerpotong(false);
       }
     })();
     return () => {
@@ -108,13 +109,13 @@ export default function HalamanLaporanPenjualan() {
   }, [muat, peran]);
 
   async function muatUlang() {
-    const hasil = await muat();
-    if (hasil.error) {
-      setGalat(hasil.error);
-    } else {
+    try {
+      const hasil = await muat();
       setTransaksi(hasil.data);
       setTerpotong(hasil.terpotong);
       setGalat(null);
+    } catch (e) {
+      setGalat(pesanGalat(e, "Gagal memuat laporan penjualan."));
     }
   }
 
