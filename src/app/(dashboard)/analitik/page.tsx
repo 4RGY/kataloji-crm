@@ -2,9 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { ambilSemua } from "@/lib/supabase/ambil-semua";
 import { NILAI_POIN } from "@/lib/poin";
-import { catatGalat, pesanGalat } from "@/lib/pesan-galat";
 import {
   AMBANG_HARI,
   AMBANG_POLA,
@@ -108,33 +106,16 @@ export default function HalamanAnalitik() {
       return { ditolak: true as const, role, t: null, p: null };
     }
 
-    const [t, p, r] = await Promise.all([
-      ambilSemua<TransaksiAnalitik>((dari, sampai) =>
-        supabase
-          .from("transaksi")
-          .select("id, total, diskon, poin_dipakai, poin_didapat, pelanggan_id, created_at, tanggal_majoo, items, source")
-          .order("created_at", { ascending: false })
-          .range(dari, sampai),
-      ),
-      ambilSemua<PelangganAnalitik>((dari, sampai) =>
-        supabase
-          .from("pelanggan")
-          .select("id, nama, tgl_lahir, created_at, poin")
-          .order("created_at", { ascending: false })
-          .range(dari, sampai),
-      ),
-      ambilSemua<{ pelanggan_id: string; poin_keluar: number; created_at: string; transaksi_id: string | null }>((dari, sampai) =>
-        supabase
-          .from("point_ledger")
-          .select("pelanggan_id, poin_keluar, created_at, transaksi_id")
-          .eq("tipe", "redeem")
-          .gt("poin_keluar", 0)
-          .order("created_at", { ascending: false })
-          .range(dari, sampai),
-      ),
-    ]);
+    // Data analitik diambil lewat /api/analitik (dispatcher backend), bukan
+    // query Supabase langsung dari browser.
+    const res = await fetch("/api/analitik", { cache: "no-store" });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json?.error || "Gagal memuat data analitik");
+    const t = (json.transaksi || []) as TransaksiAnalitik[];
+    const p = (json.pelanggan || []) as PelangganAnalitik[];
+    const r = (json.penukaran || []) as { pelanggan_id: string; poin_keluar: number; created_at: string; transaksi_id: string | null }[];
     return { ditolak: false as const, role, t, p, r };
-  }, [supabase]);
+  }, []);
 
   useEffect(() => {
     let aktif = true;
@@ -149,16 +130,10 @@ export default function HalamanAnalitik() {
       }
       setBolehLihat(true);
       const { t, p, r } = hasil;
-      const errorMuat = t.error ?? p.error ?? r.error;
-      if (errorMuat) {
-        catatGalat("muat analitik", errorMuat);
-        setGalat(pesanGalat(errorMuat, "Gagal memuat data. Coba muat ulang."));
-      } else {
-        setTransaksi(t.data ?? []);
-        setPelanggan(p.data ?? []);
-        setRedeemLedger(r.data ?? []);
-        setGalat(null);
-      }
+      setTransaksi(t);
+      setPelanggan(p);
+      setRedeemLedger(r);
+      setGalat(null);
       setMemuat(false);
     })();
     return () => {
@@ -175,16 +150,10 @@ export default function HalamanAnalitik() {
       return;
     }
     const { t, p, r } = hasil;
-    const errorMuat = t.error ?? p.error ?? r.error;
-    if (errorMuat) {
-      catatGalat("muat ulang analitik", errorMuat);
-      setGalat(pesanGalat(errorMuat, "Gagal memuat data."));
-    } else {
-      setTransaksi(t.data ?? []);
-      setPelanggan(p.data ?? []);
-      setRedeemLedger(r.data ?? []);
-      setGalat(null);
-    }
+    setTransaksi(t);
+    setPelanggan(p);
+    setRedeemLedger(r);
+    setGalat(null);
     setMemuat(false);
   }
 
