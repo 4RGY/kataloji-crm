@@ -34,7 +34,18 @@ export async function handleGet(request: Request) {
   const url = new URL(request.url);
   const id = url.searchParams.get("id");
   const cekWhatsapp = url.searchParams.get("cek_whatsapp");
+  const cari = url.searchParams.get("cari");
   const admin = getKlienAdmin();
+
+  // Dipakai halaman kasir untuk mencari pelanggan saat menautkan transaksi.
+  if (cari) {
+    const { data } = await admin
+      .from("pelanggan")
+      .select("id, nama, whatsapp, poin")
+      .or(`nama.ilike.%${cari}%,whatsapp.ilike.%${cari}%`)
+      .limit(10);
+    return NextResponse.json({ kandidat: data ?? [] });
+  }
 
   // Dipakai halaman sebelum menyimpan: satu nomor WhatsApp = satu pelanggan.
   if (cekWhatsapp) {

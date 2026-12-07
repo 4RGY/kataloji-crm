@@ -242,51 +242,42 @@ export default function TransaksiPage() {
   // ---- Load data ----
   const muatData = useCallback(async () => {
     setLoading(true);
-    const [menuRes, katRes, promoRes, setRes] = await Promise.all([
-      supabase.from("menu").select("id, nama, harga, kategori_id, gambar_url").eq("aktif", true).order("nama"),
-      supabase.from("menu_kategori").select("id, nama, urutan").order("urutan"),
-      supabase.from("promo").select("id, nama, tipe, nilai, syarat_min").eq("aktif", true).order("nama"),
-      supabase.from("settings").select("key, value").in("key", ["ppn_persen", "biaya_layanan_persen"]),
-    ]);
-
-    setMenuList((menuRes.data || []) as Menu[]);
-    setKategoriList((katRes.data || []) as MenuKategori[]);
-    setPromoList((promoRes.data || []) as Promo[]);
-    for (const s of setRes.data || []) {
+    // Data kasir diambil lewat /api/kasir (dispatcher backend), bukan query
+    // Supabase langsung dari browser.
+    const res = await fetch("/api/kasir", { cache: "no-store" });
+    const json = await res.json();
+    if (!res.ok) {
+      setLoading(false);
+      return;
+    }
+    setMenuList((json.menu || []) as Menu[]);
+    setKategoriList((json.kategori || []) as MenuKategori[]);
+    setPromoList((json.promo || []) as Promo[]);
+    for (const s of (json.pengaturan || []) as { key: string; value: string }[]) {
       if (s.key === "ppn_persen") setPpnPersen(parseInt(s.value) || 10);
       if (s.key === "biaya_layanan_persen") setBiayaLayananPersen(parseInt(s.value) || 5);
     }
     setLoading(false);
-  }, [supabase]);
+  }, []);
 
   const ambilRiwayat = useCallback(async () => {
     setMemuatRiwayat(true);
-    const { data } = await supabase
-      .from("transaksi")
-      .select("id, total, no_nota, metode_bayar, created_at, items, pelanggan(nama)")
-      .order("created_at", { ascending: false })
-      .limit(30);
-    setRiwayat((data || []) as unknown as Transaksi[]);
+    const res = await fetch("/api/kasir", { cache: "no-store" });
+    const json = await res.json();
+    if (res.ok) setRiwayat((json.riwayat || []) as unknown as Transaksi[]);
     setMemuatRiwayat(false);
-  }, [supabase]);
+  }, []);
 
   // Muat kas kecil hari ini
   const ambilKasKecilHariIni = useCallback(async () => {
     try {
-      const awalHari = new Date();
-      awalHari.setHours(0, 0, 0, 0);
-      const { data } = await supabase
-        .from("kas_kecil")
-        .select("nominal")
-        .gte("created_at", awalHari.toISOString());
-      if (data) {
-        const total = data.reduce((acc: number, r: { nominal: number }) => acc + (r.nominal || 0), 0);
-        setTotalKasKeluarHariIni(total);
-      }
+      const res = await fetch("/api/kasir", { cache: "no-store" });
+      const json = await res.json();
+      if (res.ok) setTotalKasKeluarHariIni(Number(json.kasKecilHariIni) || 0);
     } catch {
-      // Abaikan jika migrasi tabel belum dipasang
+      // Abaikan: tabel kas kecil mungkin belum terpasang
     }
-  }, [supabase]);
+  }, []);
 
   useEffect(() => {
     let aktif = true;
@@ -468,16 +459,22 @@ export default function TransaksiPage() {
         ? await supabase.from("profile").select("nama").eq("id", userData.user.id).maybeSingle()
         : { data: null };
 
-      const { error } = await supabase.from("kas_kecil").insert({
-        nominal: nom,
-        kategori: kategoriKas,
-        keterangan: keteranganKas.trim(),
-        dicatat_oleh: userData.user?.id ?? null,
-        dicatat_oleh_nama: profilData?.nama ?? "Kasir",
+      const resKas = await fetch("/api/kasir", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          aksi: "kas_kecil",
+          nominal: nom,
+          kategori: kategoriKas,
+          keterangan: keteranganKas.trim(),
+          dicatat_oleh: userData.user?.id ?? null,
+          dicatat_oleh_nama: profilData?.nama ?? "Kasir",
+        }),
       });
+      const jsonKas = await resKas.json();
 
-      if (error) {
-        console.warn("Gagal simpan ke DB kas_kecil:", error.message);
+      if (!resKas.ok) {
+        console.warn("Gagal simpan ke DB kas_kecil:", jsonKas?.error);
       }
 
       setTotalKasKeluarHariIni((prev) => prev + nom);
@@ -510,12 +507,12 @@ export default function TransaksiPage() {
   async function cariPelanggan() {
     if (!kataKunci.trim()) return;
     setMencari(true);
-    const { data } = await supabase
-      .from("pelanggan")
-      .select("id, nama, whatsapp, poin")
-      .or(`nama.ilike.%${kataKunci.trim()}%,whatsapp.ilike.%${kataKunci.trim()}%`)
-      .limit(10);
-    setKandidat((data || []) as Pelanggan[]);
+    const res = await fetch(
+      `/api/pelanggan?cek_whatsapp=&id=&cari=${encodeURIComponent(kataKunci.trim())}`,
+      { cache: "no-store" },
+    );
+    const json = await res.json();
+    setKandidat((json.kandidat || []) as Pelanggan[]);
     setMencari(false);
   }
 
@@ -533,13 +530,20 @@ export default function TransaksiPage() {
     }
     setMenyimpanBaru(true);
     try {
-      const { data, error } = await supabase
-        .from("pelanggan")
-        .insert({ nama: input.nama, whatsapp: input.whatsapp, tanggal_lahir: input.tgl_lahir || null })
-        .select("id, nama, whatsapp, poin")
-        .single();
-      if (error) throw error;
-      setPelanggan(data as Pelanggan);
+      const res = await fetch("/api/kasir", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          aksi: "pelanggan",
+          nama: input.nama,
+          whatsapp: input.whatsapp,
+          tgl_lahir: input.tgl_lahir || null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || "Gagal menambah pelanggan");
+      const data = json.pelanggan as Pelanggan;
+      setPelanggan(data);
       setPelangganBaruTerbuka(false);
       setFormBaru({ nama: "", whatsapp: "", tgl_lahir: "" });
       toast.success(`Pelanggan ${data.nama} ditambahkan`);
@@ -576,52 +580,36 @@ export default function TransaksiPage() {
         ? await supabase.from("profile").select("nama").eq("id", userData.user.id).maybeSingle()
         : { data: null };
 
-      const payload = {
-        pelanggan_id: pelanggan?.id ?? null,
-        subtotal,
-        diskon,
-        ppn,
-        biaya_layanan: biayaLayanan,
-        total,
-        poin_dipakai: poinDipakai,
-        source: "crm_pos",
-        metode_bayar: metodeBayar,
-        jumlah_bayar: metodeBayar === "tunai" ? jumlahBayar : total,
-        kembalian: metodeBayar === "tunai" ? kembalian : 0,
-        items: keranjang.map((i) => ({
-          menu_id: i.menu_id,
-          nama: i.nama,
-          qty: i.qty,
-          harga_satuan: i.harga,
-          subtotal: i.harga * i.qty,
-          catatan: i.catatan || null,
-        })),
-        dicatat_oleh: userData.user?.id ?? null,
-        dicatat_oleh_nama: profilData?.nama ?? null,
-        dicatat_pada: new Date().toISOString(),
-      };
-
-      const { data, error } = await supabase
-        .from("transaksi")
-        .insert(payload)
-        .select("id, no_nota, poin_didapat")
-        .single();
-
-      if (error) throw error;
-
-      // Insert transaksi_item
-      if (data) {
-        const items = keranjang.map((i) => ({
-          transaksi_id: data.id,
-          menu_id: i.menu_id,
-          nama: i.nama,
-          qty: i.qty,
-          harga_satuan: i.harga,
-          subtotal: i.harga * i.qty,
-          catatan: i.catatan || null,
-        }));
-        await supabase.from("transaksi_item").insert(items);
-      }
+      const resSimpan = await fetch("/api/kasir", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          aksi: "transaksi",
+          pelanggan_id: pelanggan?.id ?? null,
+          subtotal,
+          diskon,
+          ppn,
+          biaya_layanan: biayaLayanan,
+          total,
+          poin_dipakai: poinDipakai,
+          metode_bayar: metodeBayar,
+          jumlah_bayar: metodeBayar === "tunai" ? jumlahBayar : total,
+          kembalian: metodeBayar === "tunai" ? kembalian : 0,
+          items: keranjang.map((i) => ({
+            menu_id: i.menu_id,
+            nama: i.nama,
+            qty: i.qty,
+            harga_satuan: i.harga,
+            subtotal: i.harga * i.qty,
+            catatan: i.catatan || null,
+          })),
+          dicatat_oleh: userData.user?.id ?? null,
+          dicatat_oleh_nama: profilData?.nama ?? null,
+        }),
+      });
+      const jsonSimpan = await resSimpan.json();
+      if (!resSimpan.ok) throw new Error(jsonSimpan?.error || "Gagal menyimpan transaksi");
+      const data = jsonSimpan.transaksi as { id: string; no_nota: string; poin_didapat: number };
 
       toast.success(
         pelanggan
@@ -631,10 +619,11 @@ export default function TransaksiPage() {
       );
 
       // Buka dialog struk
-      const { data: strukSettings } = await supabase
-        .from("settings")
-        .select("key, value")
-        .in("key", ["struk_nama", "struk_alamat", "struk_wifi_nama", "struk_wifi_pass", "struk_instagram", "struk_footer"]);
+      const resStruk = await fetch(`/api/kasir?detail=${encodeURIComponent(data.id)}`, {
+        cache: "no-store",
+      });
+      const jsonStruk = await resStruk.json();
+      const strukSettings = (jsonStruk.pengaturan || []) as { key: string; value: string }[];
 
       const sm = new Map<string, string>(
         (strukSettings || []).map((s: { key: string; value: string }) => [s.key, s.value]),
@@ -691,12 +680,18 @@ export default function TransaksiPage() {
   // Download struk dari transaksi riwayat (tanpa buka dialog)
   async function downloadStrukRiwayat(t: Transaksi) {
     try {
-      // Fetch detail transaksi + items + settings
-      const [{ data: trxDetail }, { data: items }, { data: strukSettings }] = await Promise.all([
-        supabase.from("transaksi").select("subtotal, diskon, ppn, biaya_layanan, potongan_poin, poin_didapat, poin_dipakai, jumlah_bayar, kembalian").eq("id", t.id).maybeSingle(),
-        supabase.from("transaksi_item").select("nama, qty, harga_satuan, subtotal").eq("transaksi_id", t.id),
-        supabase.from("settings").select("key, value").in("key", ["struk_nama", "struk_alamat", "struk_wifi_nama", "struk_wifi_pass", "struk_instagram", "struk_footer"]),
-      ]);
+      // Detail transaksi + item + pengaturan struk lewat API (bukan Supabase).
+      const resDetail = await fetch(`/api/kasir?detail=${encodeURIComponent(t.id)}`, {
+        cache: "no-store",
+      });
+      const jsonDetail = await resDetail.json();
+      const trxDetail = jsonDetail.detail as {
+        subtotal?: number; diskon?: number; ppn?: number; biaya_layanan?: number;
+        potongan_poin?: number; poin_didapat?: number; poin_dipakai?: number;
+        jumlah_bayar?: number; kembalian?: number;
+      } | null;
+      const items = (jsonDetail.items || []) as { nama: string; qty: number; harga_satuan: number; subtotal: number }[];
+      const strukSettings = (jsonDetail.pengaturan || []) as { key: string; value: string }[];
 
       const sm = new Map<string, string>(
         (strukSettings || []).map((s: { key: string; value: string }) => [s.key, s.value]),

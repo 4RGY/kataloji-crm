@@ -22,7 +22,22 @@ export async function handleGet(request: Request) {
   const url = new URL(request.url);
   const id = url.searchParams.get("id");
   const cekWhatsapp = url.searchParams.get("cek_whatsapp");
+  const cari = url.searchParams.get("cari");
   const db = getDb();
+
+  // Dipakai halaman kasir untuk mencari pelanggan saat menautkan transaksi.
+  if (cari) {
+    const pola = `%${cari}%`;
+    const kandidat = db
+      .prepare(
+        `SELECT s.id_pelanggan AS id, s.nama, s.nomor_whatsapp AS whatsapp, s.saldo_poin AS poin
+         FROM saldo_pelanggan s
+         WHERE s.nama LIKE ? OR s.nomor_whatsapp LIKE ?
+         LIMIT 10`,
+      )
+      .all(pola, pola) as Record<string, unknown>[];
+    return NextResponse.json({ kandidat });
+  }
 
   // Dipakai halaman sebelum menyimpan: satu nomor WhatsApp = satu pelanggan.
   if (cekWhatsapp) {
