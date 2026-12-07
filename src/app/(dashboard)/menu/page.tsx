@@ -91,35 +91,28 @@ export default function HalamanMenu() {
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      const { data: menuData, error: menuErr } = await supabase
-        .from("menu")
-        .select("id, nama, harga, gambar_url, kategori_id, aktif")
-        .order("nama");
-      const { data: katData } = await supabase
-        .from("menu_kategori")
-        .select("id, nama, urutan")
-        .order("urutan");
-
-      if (menuErr) {
-        toast.error(pesanGalat(menuErr, "Gagal memuat data menu"));
+      const res = await fetch("/api/menu", { cache: "no-store" });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(pesanGalat(json?.error, "Gagal memuat data menu"));
         setLoading(false);
         return;
       }
-      const katMap = new Map(
-        (katData || []).map((k: MenuKategori) => [k.id, k.nama]),
-      );
-      const menuDenganKategori = (menuData || []).map((m: Menu) => ({
+      const menuData = (json.menu || []) as Menu[];
+      const katData = (json.kategori || []) as MenuKategori[];
+      const katMap = new Map(katData.map((k) => [k.id, k.nama]));
+      const menuDenganKategori: Menu[] = menuData.map((m) => ({
         ...m,
-        kategori_nama: m.kategori_id ? katMap.get(m.kategori_id) : null,
+        kategori_nama: m.kategori_id ? katMap.get(m.kategori_id) : undefined,
       }));
       setMenuList(menuDenganKategori);
-      setKategoriList((katData || []) as MenuKategori[]);
+      setKategoriList(katData);
     } catch (e) {
       toast.error(pesanGalat(e, "Gagal memuat data menu"));
     } finally {
       setLoading(false);
     }
-  }, [supabase]);
+  }, []);
 
   useEffect(() => {
     (async () => {
@@ -168,30 +161,21 @@ export default function HalamanMenu() {
     }
     setMenyimpan(true);
     try {
-      if (editMenu) {
-        const { error } = await supabase
-          .from("menu")
-          .update({
-            nama: namaTrim,
-            harga: hargaNum,
-            kategori_id: kategoriId || null,
-            gambar_url: gambarUrl.trim() || null,
-            aktif,
-          })
-          .eq("id", editMenu.id);
-        if (error) throw error;
-        toast.success("Menu diperbarui");
-      } else {
-        const { error } = await supabase.from("menu").insert({
-          nama: namaTrim,
-          harga: hargaNum,
-          kategori_id: kategoriId || null,
-          gambar_url: gambarUrl.trim() || null,
-          aktif,
-        });
-        if (error) throw error;
-        toast.success("Menu ditambahkan");
-      }
+      const payload = {
+        nama: namaTrim,
+        harga: hargaNum,
+        kategori_id: kategoriId || null,
+        gambar_url: gambarUrl.trim() || null,
+        aktif,
+      };
+      const res = await fetch("/api/menu", {
+        method: editMenu ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editMenu ? { id: editMenu.id, ...payload } : payload),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || "Gagal menyimpan menu");
+      toast.success(editMenu ? "Menu diperbarui" : "Menu ditambahkan");
       setSheetBuka(false);
       await muatData();
     } catch (e) {
@@ -204,11 +188,11 @@ export default function HalamanMenu() {
   async function hapus() {
     if (!hapusMenu) return;
     try {
-      const { error } = await supabase
-        .from("menu")
-        .delete()
-        .eq("id", hapusMenu.id);
-      if (error) throw error;
+      const res = await fetch(`/api/menu?id=${encodeURIComponent(hapusMenu.id)}`, {
+        method: "DELETE",
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || "Gagal menghapus menu");
       toast.success("Menu dihapus");
       setHapusMenu(null);
       await muatData();
