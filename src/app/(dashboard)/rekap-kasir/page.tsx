@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { ambilSemua } from "@/lib/supabase/ambil-semua";
 import { catatGalat, pesanGalat } from "@/lib/pesan-galat";
 import { bolehLihatRekap } from "@/lib/staf";
 import {
@@ -61,21 +60,14 @@ export default function HalamanRekapKasir() {
   const hariIni = useMemo(() => new Date(), []);
 
   const ambil = useCallback(async () => {
-    // Transaksi diambil UTUH lewat ambilSemua, bukan .limit(), karena
-    // PostgREST memotong respons di 1000 baris tanpa memberi tahu. Tanpa ini
-    // rekap akan terlihat lebih kecil daripada kenyataannya.
-    //
-    // Rekap disusun ulang dari baris transaksi, BUKAN dibaca dari view
-    // rekap_pencatat_transaksi, karena view itu sudah teragregasi sehingga
-    // tidak bisa disaring per periode.
-    return ambilSemua<BarisTransaksiRekap>((dari, sampai) =>
-      supabase
-        .from("transaksi")
-        .select("total, dicatat_oleh, dicatat_oleh_nama, created_at, tanggal_majoo")
-        .order("created_at", { ascending: false })
-        .range(dari, sampai),
-    );
-  }, [supabase]);
+    // Data transaksi diambil lewat /api/rekap-kasir (dispatcher backend),
+    // bukan query Supabase langsung dari browser. Otorisasi peran tetap
+    // diperiksa di server pada route tersebut.
+    const res = await fetch("/api/rekap-kasir", { cache: "no-store" });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json?.error || "Gagal memuat rekap kasir");
+    return (json.transaksi || []) as BarisTransaksiRekap[];
+  }, []);
 
   useEffect(() => {
     let aktif = true;
@@ -111,16 +103,22 @@ export default function HalamanRekapKasir() {
         return;
       }
 
-      const hasil = await ambil();
+      let hasil: BarisTransaksiRekap[] = [];
+      let galatAmbil: unknown = null;
+      try {
+        hasil = await ambil();
+      } catch (e) {
+        galatAmbil = e;
+      }
       if (!aktif) return;
 
-      if (hasil.error) {
-        catatGalat("muat rekap pencatat", hasil.error);
+      if (galatAmbil) {
+        catatGalat("muat rekap pencatat", galatAmbil);
         setGalat(
-          pesanGalat(hasil.error, "Gagal memuat rekap. Coba muat ulang."),
+          pesanGalat(galatAmbil, "Gagal memuat rekap. Coba muat ulang."),
         );
       } else {
-        setTransaksi(hasil.data ?? []);
+        setTransaksi(hasil);
         setGalat(null);
       }
       setMemuat(false);
@@ -132,13 +130,13 @@ export default function HalamanRekapKasir() {
 
   async function muatUlang() {
     setMemuat(true);
-    const hasil = await ambil();
-    if (hasil.error) {
-      catatGalat("muat ulang rekap pencatat", hasil.error);
-      setGalat(pesanGalat(hasil.error, "Gagal memuat rekap."));
-    } else {
-      setTransaksi(hasil.data ?? []);
+    try {
+      const hasil = await ambil();
+      setTransaksi(hasil);
       setGalat(null);
+    } catch (e) {
+      catatGalat("muat ulang rekap pencatat", e);
+      setGalat(pesanGalat(e, "Gagal memuat rekap."));
     }
     setMemuat(false);
   }
