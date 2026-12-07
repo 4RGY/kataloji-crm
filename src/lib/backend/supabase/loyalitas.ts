@@ -1,0 +1,69 @@
+// ============================================================
+// Handler data Loyalitas (Supabase) — Kataloji CRM
+// ============================================================
+// GET /api/loyalitas -> { ledger: [...], pelanggan: [...] }
+//
+// Bentuk respons SAMA dengan versi SQLite
+// (src/lib/backend/sqlite/loyalitas.ts).
+// ============================================================
+
+import { NextResponse } from "next/server";
+import { getKlienAdmin } from "@/lib/supabase/admin";
+
+// PostgREST memotong respons di 1000 baris tanpa memberi tahu, jadi data
+// diambil per halaman sampai habis (pola yang sama dengan ambilSemua,
+// tapi versi ini berjalan di server dengan klien admin).
+const UKURAN_HALAMAN = 1000;
+const BATAS_AMAN = 20000;
+
+async function ambilSemuaServer<T>(
+  bangun: (dari: number, sampai: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+): Promise<T[]> {
+  const semua: T[] = [];
+  for (let dari = 0; dari < BATAS_AMAN; dari += UKURAN_HALAMAN) {
+    const { data, error } = await bangun(dari, dari + UKURAN_HALAMAN - 1);
+    if (error) throw new Error(error.message);
+    const potongan = data ?? [];
+    semua.push(...potongan);
+    if (potongan.length < UKURAN_HALAMAN) break;
+  }
+  return semua;
+}
+
+export async function handleGet() {
+  const admin = getKlienAdmin();
+
+  try {
+    const ledger = await ambilSemuaServer<Record<string, unknown>>((dari, sampai) =>
+      admin
+        .from("point_ledger")
+        .select(
+          "id, pelanggan_id, transaksi_id, tipe, poin_masuk, poin_keluar, sisa, kedaluwarsa_pada, keterangan, created_at",
+        )
+        .order("created_at", { ascending: false })
+        .range(dari, sampai),
+    );
+
+    // Kegagalan membaca daftar pelanggan TIDAK menggagalkan halaman:
+    // angka poin tetap benar, hanya namanya yang belum terbaca.
+    let pelanggan: Record<string, unknown>[] = [];
+    try {
+      pelanggan = await ambilSemuaServer<Record<string, unknown>>((dari, sampai) =>
+        admin
+          .from("pelanggan")
+          .select("id, nama, whatsapp")
+          .order("created_at", { ascending: false })
+          .range(dari, sampai),
+      );
+    } catch {
+      pelanggan = [];
+    }
+
+    return NextResponse.json({ ledger, pelanggan });
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Gagal memuat data loyalitas." },
+      { status: 500 },
+    );
+  }
+}

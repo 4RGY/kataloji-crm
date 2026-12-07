@@ -1,8 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
-import { ambilSemua } from "@/lib/supabase/ambil-semua";
 import { NILAI_POIN, POIN_PER_RUPIAH, MIN_REDEEM } from "@/lib/poin";
 import { catatGalat, pesanGalat } from "@/lib/pesan-galat";
 import { formatWhatsapp } from "@/lib/pelanggan";
@@ -69,8 +67,6 @@ function nadaTenggat(sisaHari: number): string {
 }
 
 export default function HalamanLoyalitas() {
-  const supabase = useMemo(() => createClient(), []);
-
   const [ledger, setLedger] = useState<BarisLedgerLoyalitas[]>([]);
   const [pelanggan, setPelanggan] = useState<PelangganRingkas[]>([]);
   const [memuat, setMemuat] = useState(true);
@@ -81,54 +77,25 @@ export default function HalamanLoyalitas() {
   const hariIni = useMemo(() => new Date(), []);
 
   const ambil = useCallback(async () => {
-    // Buku besar diambil UTUH lewat ambilSemua, bukan .limit(), karena
-    // PostgREST memotong respons di 1000 baris tanpa memberi tahu. Tanpa ini,
-    // poin beredar akan terlihat lebih kecil daripada kenyataannya begitu
-    // buku besar melewati seribu baris.
-    const [hasilLedger, hasilPelanggan] = await Promise.all([
-      ambilSemua<BarisLedgerLoyalitas>((dari, sampai) =>
-        supabase
-          .from("point_ledger")
-          .select(
-            "id, pelanggan_id, transaksi_id, tipe, poin_masuk, poin_keluar, sisa, kedaluwarsa_pada, keterangan, created_at",
-          )
-          .order("created_at", { ascending: false })
-          .range(dari, sampai),
-      ),
-      ambilSemua<PelangganRingkas>((dari, sampai) =>
-        supabase
-          .from("pelanggan")
-          .select("id, nama, whatsapp")
-          .order("created_at", { ascending: false })
-          .range(dari, sampai),
-      ),
-    ]);
-    return { hasilLedger, hasilPelanggan };
-  }, [supabase]);
+    // Data diambil lewat /api/loyalitas (dispatcher backend) supaya halaman
+    // tidak menembus Supabase langsung dari browser.
+    const res = await fetch("/api/loyalitas", { cache: "no-store" });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json?.error || "Gagal memuat data loyalitas");
+    return {
+      ledger: (json.ledger || []) as BarisLedgerLoyalitas[],
+      pelanggan: (json.pelanggan || []) as PelangganRingkas[],
+    };
+  }, []);
 
   useEffect(() => {
     let aktif = true;
     (async () => {
-      const { hasilLedger, hasilPelanggan } = await ambil();
+      const { ledger: barisLedger, pelanggan: barisPelanggan } = await ambil();
       if (!aktif) return;
 
-      if (hasilLedger.error) {
-        catatGalat("muat buku besar poin", hasilLedger.error);
-        setGalat(
-          pesanGalat(hasilLedger.error, "Gagal memuat data poin. Coba muat ulang."),
-        );
-        setMemuat(false);
-        return;
-      }
-
-      // Kegagalan membaca daftar pelanggan TIDAK menggagalkan halaman:
-      // angka poin tetap benar, hanya namanya yang belum terbaca.
-      if (hasilPelanggan.error) {
-        catatGalat("muat nama pelanggan", hasilPelanggan.error);
-      }
-
-      setLedger(hasilLedger.data ?? []);
-      setPelanggan(hasilPelanggan.data ?? []);
+      setLedger(barisLedger);
+      setPelanggan(barisPelanggan);
       setGalat(null);
       setMemuat(false);
     })();
@@ -139,14 +106,14 @@ export default function HalamanLoyalitas() {
 
   async function muatUlang() {
     setMemuat(true);
-    const { hasilLedger, hasilPelanggan } = await ambil();
-    if (hasilLedger.error) {
-      catatGalat("muat ulang buku besar poin", hasilLedger.error);
-      setGalat(pesanGalat(hasilLedger.error, "Gagal memuat data poin."));
-    } else {
-      setLedger(hasilLedger.data ?? []);
-      setPelanggan(hasilPelanggan.data ?? []);
+    try {
+      const { ledger: barisLedger, pelanggan: barisPelanggan } = await ambil();
+      setLedger(barisLedger);
+      setPelanggan(barisPelanggan);
       setGalat(null);
+    } catch (e) {
+      catatGalat("muat ulang buku besar poin", e);
+      setGalat(pesanGalat(e, "Gagal memuat data poin."));
     }
     setMemuat(false);
   }
