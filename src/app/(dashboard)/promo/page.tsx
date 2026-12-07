@@ -91,21 +91,19 @@ export default function HalamanPromo() {
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from("promo")
-        .select("*")
-        .order("created_at", { ascending: false });
-      if (error) {
-        toast.error(pesanGalat(error, "Gagal memuat data promo"));
+      const res = await fetch("/api/promo", { cache: "no-store" });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(pesanGalat(json?.error, "Gagal memuat data promo"));
         return;
       }
-      setPromoList((data || []) as Promo[]);
+      setPromoList((json.promo || []) as Promo[]);
     } catch (e) {
       toast.error(pesanGalat(e, "Gagal memuat data promo"));
     } finally {
       setLoading(false);
     }
-  }, [supabase]);
+  }, []);
 
   useEffect(() => {
     (async () => {
@@ -165,15 +163,22 @@ export default function HalamanPromo() {
         berlaku_sampai: berlakuSampai || null,
       };
       if (editPromo) {
-        const { error } = await supabase
-          .from("promo")
-          .update(payload)
-          .eq("id", editPromo.id);
-        if (error) throw error;
+        const res = await fetch("/api/promo", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: editPromo.id, ...payload }),
+        });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json?.error || "Gagal menyimpan promo");
         toast.success("Promo diperbarui");
       } else {
-        const { error } = await supabase.from("promo").insert(payload);
-        if (error) throw error;
+        const res = await fetch("/api/promo", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json?.error || "Gagal menyimpan promo");
         toast.success("Promo ditambahkan");
       }
       setSheetBuka(false);
@@ -188,11 +193,11 @@ export default function HalamanPromo() {
   async function hapus() {
     if (!hapusPromo) return;
     try {
-      const { error } = await supabase
-        .from("promo")
-        .delete()
-        .eq("id", hapusPromo.id);
-      if (error) throw error;
+      const res = await fetch(`/api/promo?id=${encodeURIComponent(hapusPromo.id)}`, {
+        method: "DELETE",
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || "Gagal menghapus promo");
       toast.success("Promo dihapus");
       setHapusPromo(null);
       await muatData();
