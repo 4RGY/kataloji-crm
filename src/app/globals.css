@@ -1,3 +1,7 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
 :root {
   /* Kataloji earthy palette: terracotta / sage / mustard / cream */
   --background: #FAF5EE;
