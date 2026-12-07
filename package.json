@@ -9,7 +9,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "d1:schema:lokal": "wrangler d1 execute kataloji-crm --local --file=d1/schema.sql",
+    "d1:schema:remote": "wrangler d1 execute kataloji-crm --remote --file=d1/schema.sql"
   },
   "dependencies": {
     "@radix-ui/react-tabs": "^1.2.1",
