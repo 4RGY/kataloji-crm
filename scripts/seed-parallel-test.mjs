@@ -1,11 +1,18 @@
 #!/usr/bin/env node
-// Seed data deterministik untuk uji paralel SQLite vs Supabase
+// Seed data deterministik untuk uji paralel SQLite vs Supabase.
+// PENTING: schema kedua backend beda nama kolom. Script ini menulis
+// representasi yang setara ke masing-masing backend sesuai schema aslinya.
+//
+//   SQLite  : pelanggan(id_pelanggan, nomor_whatsapp, ...) + ledger_poin + pengguna
+//   Supabase: pelanggan(id, whatsapp, poin, created_at, updated_at)
+//             transaksi(id, pelanggan_id, source, created_at, dicatat_oleh, ...)
+//             profile(id, nama, role)  -- auth tetap Supabase Auth
+//
 // Jalankan: node scripts/seed-parallel-test.mjs
 
 import { createClient } from '@supabase/supabase-js';
 import Database from 'better-sqlite3';
 import { readFileSync } from 'fs';
-import { randomUUID } from 'crypto';
 
 // ====== LOAD .env.local ======
 function loadEnv() {
@@ -26,175 +33,162 @@ function loadEnv() {
 }
 loadEnv();
 
-// ====== KONFIGURASI ======
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const SQLITE_PATH = 'd1/kataloji.db';
+// DB uji terpisah: salinan baseline, bukan berkas asli.
+// Ledger poin bersifat append-only (trigger menolak DELETE), jadi seed
+// memakai INSERT OR IGNORE dengan ID tetap agar idempoten.
+const SQLITE_PATH = process.env.DB_PATH || 'd1/kataloji-uji.db';
 
 if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) {
   console.error('❌ Env Supabase tidak lengkap');
   process.exit(1);
 }
 
-// ====== CLIENTS ======
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY, {
   auth: { autoRefreshToken: false, persistSession: false }
 });
 const sqlite = new Database(SQLITE_PATH);
 
-// ====== DATA UJI DETERMINISTIK ======
-// Gunakan ID tetap supaya hasil query sama di kedua backend
-const TEST_DATA = {
-  pelanggan: [
-    { id_pelanggan: 'PLG-TEST-001', nama: 'Budi Santoso', nomor_whatsapp: '6281234567890', kode_majoo: 'MJ-001', poin: 150 },
-    { id_pelanggan: 'PLG-TEST-002', nama: 'Siti Rahayu', nomor_whatsapp: '6281234567891', kode_majoo: 'MJ-002', poin: 75 },
-    { id_pelanggan: 'PLG-TEST-003', nama: 'Ahmad Fauzi', nomor_whatsapp: '6281234567892', kode_majoo: 'MJ-003', poin: 200 },
-  ],
-  transaksi: [
-    { id_transaksi: 'TRX-TEST-001', id_pelanggan: 'PLG-TEST-001', total: 50000, status_pencocokan: 'terhubung', sumber: 'crm_pos', external_ref: 'EXT-001', dibuat_pada: '2025-01-15T10:00:00.000Z' },
-    { id_transaksi: 'TRX-TEST-002', id_pelanggan: 'PLG-TEST-001', total: 75000, status_pencocokan: 'belum', sumber: 'majoo', external_ref: 'EXT-002', dibuat_pada: '2025-01-16T11:00:00.000Z' },
-    { id_transaksi: 'TRX-TEST-003', id_pelanggan: 'PLG-TEST-002', total: 30000, status_pencocokan: 'terhubung', sumber: 'crm_pos', external_ref: 'EXT-003', dibuat_pada: '2025-01-17T12:00:00.000Z' },
-    { id_transaksi: 'TRX-TEST-004', id_pelanggan: 'PLG-TEST-003', total: 100000, status_pencocokan: 'terhubung', sumber: 'crm_pos', external_ref: 'EXT-004', dibuat_pada: '2025-01-18T13:00:00.000Z' },
-  ],
-  ledger_poin: [
-    { id_ledger: 'LDG-TEST-001', id_pelanggan: 'PLG-TEST-001', id_transaksi: 'TRX-TEST-001', jenis: 'masuk', jumlah_poin: 50, sisa_poin: 50, kedaluwarsa_pada: '2026-01-15' },
-    { id_ledger: 'LDG-TEST-002', id_pelanggan: 'PLG-TEST-001', id_transaksi: 'TRX-TEST-002', jenis: 'masuk', jumlah_poin: 100, sisa_poin: 100, kedaluwarsa_pada: '2026-01-16' },
-    { id_ledger: 'LDG-TEST-003', id_pelanggan: 'PLG-TEST-002', id_transaksi: 'TRX-TEST-003', jenis: 'masuk', jumlah_poin: 75, sisa_poin: 75, kedaluwarsa_pada: '2026-01-17' },
-    { id_ledger: 'LDG-TEST-004', id_pelanggan: 'PLG-TEST-003', id_transaksi: 'TRX-TEST-004', jenis: 'masuk', jumlah_poin: 200, sisa_poin: 200, kedaluwarsa_pada: '2026-01-18' },
-  ],
-  pengguna: [
-    { id_pengguna: 'PGN-TEST-001', nama: 'Admin Test', email: 'admin@test.local', peran: 'admin', aktif: 1, kata_sandi_hash: '$2b$10$dummyhash' },
-    { id_pengguna: 'PGN-TEST-002', nama: 'Kasir Test', email: 'kasir@test.local', peran: 'kasir', aktif: 1, kata_sandi_hash: '$2b$10$dummyhash' },
-  ]
+const NOW = '2025-06-01T08:00:00.000Z';
+const KEDALUWARSA = '2026-06-01T00:00:00.000Z';
+
+// ====== DATA UJI (konsep sama, ID beda-format per backend) ======
+// Supabase memakai kolom id bertipe uuid, jadi setiap entitas punya
+// UUID tetap (deterministik) di samping ID teks untuk SQLite.
+const UUID_PELANGGAN = {
+  'PLG-TEST-001': '11111111-1111-4111-8111-111111111111',
+  'PLG-TEST-002': '22222222-2222-4222-8222-222222222222',
+  'PLG-TEST-003': '33333333-3333-4333-8333-333333333333',
+};
+const UUID_TRANSAKSI = {
+  'TRX-TEST-001': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+  'TRX-TEST-002': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
+  'TRX-TEST-003': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3',
+  'TRX-TEST-004': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4',
 };
 
-// ====== HELPER ======
-function nowISO() {
-  return new Date().toISOString();
-}
+const PELANGGAN = [
+  { id: 'PLG-TEST-001', nama: 'Budi Santoso', wa: '6281234567890', majoo: 'MJ-001', poin: 150 },
+  { id: 'PLG-TEST-002', nama: 'Siti Rahayu', wa: '6281234567891', majoo: 'MJ-002', poin: 75 },
+  { id: 'PLG-TEST-003', nama: 'Ahmad Fauzi', wa: '6281234567892', majoo: 'MJ-003', poin: 200 },
+];
 
-async function seedSupabase() {
-  console.log('🌱 Seeding Supabase...');
-  
-  // Hapus data test lama (berdasarkan ID prefix)
-  await supabase.from('ledger_poin').delete().like('id_ledger', 'LDG-TEST-%');
-  await supabase.from('transaksi').delete().like('id_transaksi', 'TRX-TEST-%');
-  await supabase.from('pelanggan').delete().like('id_pelanggan', 'PLG-TEST-%');
-  await supabase.from('pengguna').delete().like('id_pengguna', 'PGN-TEST-%');
+// Status mengikuti aturan produksi Supabase (trigger hitung_poin_transaksi):
+//  - source='majoo_import' + kode_pelanggan_majoo terisi -> 'terhubung'
+//  - source lain -> 'terhubung' bila ada pelanggan
+// Karena itu tiap transaksi membawa kode_majoo pelanggannya.
+const TRANSAKSI = [
+  { id: 'TRX-TEST-001', pelanggan: 'PLG-TEST-001', total: 50000, status: 'terhubung', sumber: 'crm_manual', ref: 'EXT-001', waktu: '2025-01-15T10:00:00.000Z' },
+  { id: 'TRX-TEST-002', pelanggan: 'PLG-TEST-001', total: 75000, status: 'terhubung', sumber: 'majoo_import', ref: 'EXT-002', waktu: '2025-01-16T11:00:00.000Z' },
+  { id: 'TRX-TEST-003', pelanggan: 'PLG-TEST-002', total: 30000, status: 'terhubung', sumber: 'crm_manual', ref: 'EXT-003', waktu: '2025-01-17T12:00:00.000Z' },
+  { id: 'TRX-TEST-004', pelanggan: 'PLG-TEST-003', total: 100000, status: 'terhubung', sumber: 'crm_manual', ref: 'EXT-004', waktu: '2025-01-18T13:00:00.000Z' },
+];
+const MAJOO_PELANGGAN = { 'PLG-TEST-001': 'MJ-001', 'PLG-TEST-002': 'MJ-002', 'PLG-TEST-003': 'MJ-003' };
 
-  // Insert pelanggan
-  const { error: errPelanggan } = await supabase
-    .from('pelanggan')
-    .insert(TEST_DATA.pelanggan.map(p => ({
-      ...p,
-      diarsipkan_pada: null,
-      diarsipkan_oleh: null,
-      alasan_arsip: null,
-      dibuat_pada: nowISO(),
-      diubah_pada: nowISO()
-    })));
-  if (errPelanggan) throw errPelanggan;
-  console.log('  ✓ pelanggan:', TEST_DATA.pelanggan.length);
-
-  // Insert transaksi
-  const { error: errTransaksi } = await supabase
-    .from('transaksi')
-    .insert(TEST_DATA.transaksi.map(t => ({
-      ...t,
-      no_nota: `NOTA-${t.id_transaksi}`,
-      subtotal: t.total,
-      diskon: 0, ppn: 0, biaya_layanan: 0, potongan_poin: 0,
-      jumlah_bayar: t.total, kembalian: 0,
-      metode_bayar: 'tunai', items: '[]',
-      id_promo: null,
-      nama_pelanggan_majoo: null,
-      kode_pelanggan_majoo: null,
-      tanggal_majoo: null,
-      id_pencatat: null, nama_pencatat: null,
-      dicatat_pada: t.dibuat_pada
-    })));
-  if (errTransaksi) throw errTransaksi;
-  console.log('  ✓ transaksi:', TEST_DATA.transaksi.length);
-
-  // Insert ledger_poin
-  const { error: errLedger } = await supabase
-    .from('ledger_poin')
-    .insert(TEST_DATA.ledger_poin.map(l => ({
-      ...l,
-      keterangan: `Test seed ${l.id_ledger}`,
-      dibuat_pada: nowISO()
-    })));
-  if (errLedger) throw errLedger;
-  console.log('  ✓ ledger_poin:', TEST_DATA.ledger_poin.length);
-
-  // Insert pengguna
-  const { error: errPengguna } = await supabase
-    .from('pengguna')
-    .insert(TEST_DATA.pengguna.map(p => ({
-      ...p,
-      dibuat_pada: nowISO(),
-      diubah_pada: nowISO()
-    })));
-  if (errPengguna) throw errPengguna;
-  console.log('  ✓ pengguna:', TEST_DATA.pengguna.length);
-}
-
+// ====== SQLITE ======
 function seedSQLite() {
-  console.log('🌱 Seeding SQLite...');
-  
-  // Hapus data test lama
-  sqlite.prepare("DELETE FROM ledger_poin WHERE id_ledger LIKE 'LDG-TEST-%'").run();
+  console.log('🌱 Seeding SQLite (uji):', SQLITE_PATH);
+
+  // Bersihkan baris uji lama supaya nilai baru benar-benar dipakai.
+  // Ledger append-only: barisnya TIDAK dihapus, cukup pelanggan/transaksi/pengguna.
   sqlite.prepare("DELETE FROM transaksi WHERE id_transaksi LIKE 'TRX-TEST-%'").run();
   sqlite.prepare("DELETE FROM pelanggan WHERE id_pelanggan LIKE 'PLG-TEST-%'").run();
   sqlite.prepare("DELETE FROM pengguna WHERE id_pengguna LIKE 'PGN-TEST-%'").run();
 
-  const insPelanggan = sqlite.prepare(`
-    INSERT INTO pelanggan (id_pelanggan, nama, nomor_whatsapp, kode_majoo, diarsipkan_pada, diarsipkan_oleh, alasan_arsip, dibuat_pada, diubah_pada)
-    VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?)
+  const insP = sqlite.prepare(`
+    INSERT OR IGNORE INTO pelanggan (id_pelanggan, nama, nomor_whatsapp, kode_majoo, dibuat_pada, diubah_pada)
+    VALUES (?, ?, ?, ?, ?, ?)
   `);
-  const now = nowISO();
-  for (const p of TEST_DATA.pelanggan) {
-    insPelanggan.run(p.id_pelanggan, p.nama, p.nomor_whatsapp, p.kode_majoo, now, now);
-  }
-  console.log('  ✓ pelanggan:', TEST_DATA.pelanggan.length);
+  for (const p of PELANGGAN) insP.run(p.id, p.nama, p.wa, p.majoo, NOW, NOW);
+  console.log('  ✓ pelanggan:', PELANGGAN.length);
 
-  const insTransaksi = sqlite.prepare(`
-    INSERT INTO transaksi (id_transaksi, no_nota, id_pelanggan, subtotal, diskon, ppn, biaya_layanan, potongan_poin, total, jumlah_bayar, kembalian, metode_bayar, items, id_promo, sumber, external_ref, status_pencocokan, nama_pelanggan_majoo, kode_pelanggan_majoo, tanggal_majoo, id_pencatat, nama_pencatat, dicatat_pada, dibuat_pada)
-    VALUES (?, ?, ?, ?, 0, 0, 0, 0, ?, ?, 0, 'tunai', '[]', NULL, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?)
+  const insT = sqlite.prepare(`
+    INSERT OR IGNORE INTO transaksi (id_transaksi, no_nota, id_pelanggan, subtotal, diskon, ppn, biaya_layanan,
+      potongan_poin, total, jumlah_bayar, kembalian, metode_bayar, items, sumber, external_ref,
+      status_pencocokan, kode_pelanggan_majoo, dibuat_pada)
+    VALUES (?, ?, ?, ?, 0, 0, 0, 0, ?, 0, 0, 'tunai', '[]', ?, ?, ?, ?, ?)
   `);
-  for (const t of TEST_DATA.transaksi) {
-    insTransaksi.run(t.id_transaksi, `NOTA-${t.id_transaksi}`, t.id_pelanggan, t.total, t.total, t.total, t.sumber, t.external_ref, t.status_pencocokan, t.dibuat_pada, now);
+  for (const t of TRANSAKSI) {
+    insT.run(t.id, `NOTA-${t.id}`, t.pelanggan, t.total, t.total, t.sumber, t.ref, t.status,
+      MAJOO_PELANGGAN[t.pelanggan] ?? null, t.waktu);
   }
-  console.log('  ✓ transaksi:', TEST_DATA.transaksi.length);
+  console.log('  ✓ transaksi:', TRANSAKSI.length);
 
-  const insLedger = sqlite.prepare(`
-    INSERT INTO ledger_poin (id_ledger, id_pelanggan, id_transaksi, jenis, jumlah_poin, sisa_poin, kedaluwarsa_pada, keterangan, dibuat_pada)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  // Ledger: satu batch masuk per pelanggan sebesar saldo poin-nya
+  const insL = sqlite.prepare(`
+    INSERT OR IGNORE INTO ledger_poin (id_ledger, id_pelanggan, id_transaksi, jenis, jumlah_poin, sisa_poin,
+      kedaluwarsa_pada, keterangan, dibuat_pada)
+    VALUES (?, ?, ?, 'masuk', ?, ?, ?, ?, ?)
   `);
-  for (const l of TEST_DATA.ledger_poin) {
-    insLedger.run(l.id_ledger, l.id_pelanggan, l.id_transaksi, l.jenis, l.jumlah_poin, l.sisa_poin, l.kedaluwarsa_pada, `Test seed ${l.id_ledger}`, now);
+  let n = 0;
+  for (const p of PELANGGAN) {
+    n++;
+    const trx = TRANSAKSI.find(t => t.pelanggan === p.id);
+    insL.run(`LDG-TEST-${String(n).padStart(3, '0')}`, p.id, trx ? trx.id : null,
+      p.poin, p.poin, KEDALUWARSA, `Seed ${p.id}`, NOW);
   }
-  console.log('  ✓ ledger_poin:', TEST_DATA.ledger_poin.length);
+  console.log('  ✓ ledger_poin:', n);
 
-  const insPengguna = sqlite.prepare(`
-    INSERT INTO pengguna (id_pengguna, nama, email, kata_sandi_hash, peran, aktif, dibuat_pada, diubah_pada)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  const insU = sqlite.prepare(`
+    INSERT OR IGNORE INTO pengguna (id_pengguna, nama, email, kata_sandi_hash, peran, aktif, dibuat_pada, diubah_pada)
+    VALUES (?, ?, ?, ?, ?, 1, ?, ?)
   `);
-  for (const p of TEST_DATA.pengguna) {
-    insPengguna.run(p.id_pengguna, p.nama, p.email, p.kata_sandi_hash, p.peran, p.aktif, now, now);
-  }
-  console.log('  ✓ pengguna:', TEST_DATA.pengguna.length);
+  insU.run('PGN-TEST-001', 'Admin Test', 'admin@test.local', '$2b$10$dummy', 'admin', NOW, NOW);
+  insU.run('PGN-TEST-002', 'Kasir Test', 'kasir@test.local', '$2b$10$dummy', 'kasir', NOW, NOW);
+  console.log('  ✓ pengguna: 2');
+}
+
+// ====== SUPABASE (schema beda: id, whatsapp, poin, created_at, source) ======
+async function seedSupabase() {
+  console.log('🌱 Seeding Supabase...');
+
+  await supabase.from('transaksi').delete().like('no_nota', 'NOTA-TRX-TEST-%');
+  await supabase.from('pelanggan').delete().like('kode_majoo', 'MJ-%');
+
+  const { error: errP } = await supabase.from('pelanggan').insert(
+    PELANGGAN.map(p => ({
+      id: UUID_PELANGGAN[p.id], nama: p.nama, whatsapp: p.wa, kode_majoo: p.majoo, poin: p.poin,
+      created_at: NOW, updated_at: NOW,
+    }))
+  );
+  if (errP) throw new Error(`pelanggan: ${errP.message}`);
+  console.log('  ✓ pelanggan:', PELANGGAN.length);
+
+  const { error: errT } = await supabase.from('transaksi').insert(
+    TRANSAKSI.map(t => ({
+      id: UUID_TRANSAKSI[t.id],
+      pelanggan_id: UUID_PELANGGAN[t.pelanggan],
+      no_nota: `NOTA-${t.id}`,
+      subtotal: t.total,
+      total: t.total,
+      diskon: 0, ppn: 0, biaya_layanan: 0,
+      jumlah_bayar: 0, kembalian: 0,
+      poin_dipakai: 0, poin_didapat: 0,
+      items: [],
+      metode_bayar: 'tunai',
+      source: t.sumber,
+      external_ref: t.ref,
+      status_pencocokan: t.status,
+      kode_pelanggan_majoo: MAJOO_PELANGGAN[t.pelanggan] ?? null,
+      created_at: t.waktu,
+      dicatat_pada: t.waktu,
+    }))
+  );
+  if (errT) throw new Error(`transaksi: ${errT.message}`);
+  console.log('  ✓ transaksi:', TRANSAKSI.length);
+
+  console.log('  ℹ saldo poin ada di pelanggan.poin (bukan tabel ledger)');
 }
 
 async function main() {
   console.log('═══════════════════════════════════════');
   console.log('  SEED PARALEL: SQLite + Supabase');
   console.log('═══════════════════════════════════════\n');
-  
   try {
     seedSQLite();
     await seedSupabase();
-    console.log('\n✅ Seed selesai - data identik di kedua backend');
+    console.log('\n✅ Seed selesai - data setara di kedua backend');
   } catch (e) {
     console.error('\n❌ Seed gagal:', e.message);
     process.exit(1);
