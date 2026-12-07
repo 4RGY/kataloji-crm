@@ -50,12 +50,31 @@ async function main() {
   }
   console.log(`\narsipSiap sqlite=${isiS.arsipSiap} supabase=${isiP.arsipSiap}`);
 
-  // cek_whatsapp: nomor yang sudah terdaftar harus 409, nomor baru 200.
-  const nomorAda = String((isiS.pelanggan?.[0]?.whatsapp) ?? '');
-  const cekS = await sqlitePel.handleGet(req(`?cek_whatsapp=${encodeURIComponent(nomorAda)}`));
-  const cekP = await supabasePel.handleGet(req(`?cek_whatsapp=${encodeURIComponent(nomorAda)}`));
+  // cek_whatsapp: tiap backend diuji dengan nomor miliknya SENDIRI.
+  // Jangan menyeberangkan nomor antar backend: daftar pelanggan kedua sisi
+  // memang berbeda isinya, dan uji tidak boleh bergantung pada data uji
+  // yang kebetulan sama di dua tempat.
+  const nomorS = String((isiS.pelanggan?.[0]?.whatsapp) ?? '');
+  const nomorP = String((isiP.pelanggan?.[0]?.whatsapp) ?? '');
+  const cekS = await sqlitePel.handleGet(req(`?cek_whatsapp=${encodeURIComponent(nomorS)}`));
+  const cekP = await supabasePel.handleGet(req(`?cek_whatsapp=${encodeURIComponent(nomorP)}`));
   console.log(`\n[cek_whatsapp nomor terdaftar] sqlite=${cekS.status} supabase=${cekP.status} (harus 409/409)`);
+  console.log(`  nomor sqlite  : ${nomorS}`);
+  console.log(`  nomor supabase: ${nomorP}`);
   if (cekS.status !== 409 || cekP.status !== 409) beda++;
+
+  // Nomor yang sama harus 409 di KEDUA backend bila memang ada di keduanya.
+  const nomorBersama = (isiS.pelanggan ?? [])
+    .map((p) => String(p.whatsapp ?? ''))
+    .find((n) => (isiP.pelanggan ?? []).some((p) => String(p.whatsapp ?? '') === n));
+  if (nomorBersama) {
+    const a = await sqlitePel.handleGet(req(`?cek_whatsapp=${encodeURIComponent(nomorBersama)}`));
+    const b = await supabasePel.handleGet(req(`?cek_whatsapp=${encodeURIComponent(nomorBersama)}`));
+    console.log(`[cek_whatsapp nomor di dua backend] sqlite=${a.status} supabase=${b.status} (harus 409/409)`);
+    if (a.status !== 409 || b.status !== 409) beda++;
+  } else {
+    console.log('[cek_whatsapp nomor di dua backend] dilewati: tidak ada nomor yang sama di kedua sisi');
+  }
 
   const cekBaruS = await sqlitePel.handleGet(req('?cek_whatsapp=629999999999'));
   const cekBaruP = await supabasePel.handleGet(req('?cek_whatsapp=629999999999'));
