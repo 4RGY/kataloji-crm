@@ -18,10 +18,10 @@ export async function handleGet(request: Request) {
   const admin = getKlienAdmin();
   let q = admin
     .from("transaksi")
-    .select("total, dicatat_oleh, dicatat_oleh_nama, created_at, tanggal_majoo")
-    .order("created_at", { ascending: false });
-  if (dari) q = q.gte("created_at", dari);
-  if (sampai) q = q.lte("created_at", sampai);
+    .select("total, dicatat_oleh, dicatat_oleh_nama, dibuat_pada, tanggal_majoo")
+    .order("dibuat_pada", { ascending: false });
+  if (dari) q = q.gte("dibuat_pada", dari);
+  if (sampai) q = q.lte("dibuat_pada", sampai);
 
   const { data, error } = await q;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

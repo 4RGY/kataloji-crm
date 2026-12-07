@@ -36,9 +36,9 @@ export async function handleGet() {
   try {
     const ledger = await ambilSemuaServer<Record<string, unknown>>((dari, sampai) =>
       admin
-        .from("point_ledger")
+        .from("ledger_poin")
         .select(
-          "id, pelanggan_id, transaksi_id, tipe, poin_masuk, poin_keluar, sisa, kedaluwarsa_pada, keterangan, created_at",
+          "id_ledger, id_pelanggan, id_transaksi, tipe, poin_masuk, poin_keluar, sisa, kedaluwarsa_pada, keterangan, created_at",
         )
         .order("created_at", { ascending: false })
         .range(dari, sampai),
@@ -51,8 +51,8 @@ export async function handleGet() {
       pelanggan = await ambilSemuaServer<Record<string, unknown>>((dari, sampai) =>
         admin
           .from("pelanggan")
-          .select("id, nama, whatsapp")
-          .order("created_at", { ascending: false })
+          .select("id_pelanggan, nama, nomor_whatsapp")
+          .order("dibuat_pada", { ascending: false })
           .range(dari, sampai),
       );
     } catch {

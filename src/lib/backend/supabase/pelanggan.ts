@@ -41,8 +41,8 @@ export async function handleGet(request: Request) {
   if (cari) {
     const { data } = await admin
       .from("pelanggan")
-      .select("id, nama, whatsapp, poin")
-      .or(`nama.ilike.%${cari}%,whatsapp.ilike.%${cari}%`)
+      .select("id_pelanggan, nama, nomor_whatsapp, poin")
+      .or(`nama.ilike.%${cari}%,nomor_whatsapp.ilike.%${cari}%`)
       .limit(10);
     return NextResponse.json({ kandidat: data ?? [] });
   }
@@ -52,7 +52,7 @@ export async function handleGet(request: Request) {
     const { data: kembar } = await admin
       .from("pelanggan")
       .select("nama")
-      .eq("whatsapp", cekWhatsapp)
+      .eq("nomor_whatsapp", cekWhatsapp)
       .limit(1);
     if (kembar && kembar.length > 0) {
       return NextResponse.json(
@@ -65,18 +65,24 @@ export async function handleGet(request: Request) {
 
   if (id) {
     const { data, error } = await admin
-      .from("point_ledger")
-      .select("id, tipe, poin_masuk, poin_keluar, sisa, kedaluwarsa_pada, keterangan, created_at")
-      .eq("pelanggan_id", id)
+      .from("ledger_poin")
+      .select("id_ledger, tipe, poin_masuk, poin_keluar, sisa, kedaluwarsa_pada, keterangan, created_at")
+      .eq("id_pelanggan", id)
       .order("created_at", { ascending: false })
       .limit(30);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    return NextResponse.json({ ledger: data ?? [] });
+    const ledger = (data ?? []).map((r: Record<string, unknown>) => ({
+      id: r.id_ledger, tipe: r.tipe, poin_masuk: r.poin_masuk,
+      poin_keluar: r.poin_keluar, sisa: r.sisa,
+      kedaluwarsa_pada: r.kedaluwarsa_pada, keterangan: r.keterangan,
+      created_at: r.created_at,
+    }));
+    return NextResponse.json({ ledger });
   }
 
   // Kolom arsip mungkin belum terpasang di DB lama.
-  const KOLOM_ARSIP = "id, nama, whatsapp, tgl_lahir, poin, created_at, diarsipkan_pada, alasan_arsip";
-  const KOLOM_DASAR = "id, nama, whatsapp, tgl_lahir, poin, created_at";
+  const KOLOM_ARSIP = "id_pelanggan, nama, nomor_whatsapp, tgl_lahir, poin, dibuat_pada, diarsipkan_pada, alasan_arsip";
+  const KOLOM_DASAR = "id_pelanggan, nama, nomor_whatsapp, tgl_lahir, poin, dibuat_pada";
   const cobaArsip = await admin.from("pelanggan").select("diarsipkan_pada").limit(1);
   const arsipSiap = !cobaArsip.error;
   const kolom = arsipSiap ? KOLOM_ARSIP : KOLOM_DASAR;
@@ -99,8 +105,8 @@ export async function handleGet(request: Request) {
       transaksi = await ambilSemua<Record<string, unknown>>((dari, sampai) =>
         admin
           .from("transaksi")
-          .select("id, total, created_at, pelanggan_id, dicatat_oleh_nama, external_ref")
-          .order("created_at", { ascending: false })
+          .select("id_transaksi, total, dibuat_pada, id_pelanggan, dicatat_oleh_nama, external_ref")
+          .order("dibuat_pada", { ascending: false })
           .range(dari, sampai),
       );
     } catch {
@@ -130,8 +136,8 @@ export async function handlePost(request: Request) {
     const admin = getKlienAdmin();
     const { data: kembar } = await admin
       .from("pelanggan")
-      .select("id, nama")
-      .eq("whatsapp", whatsapp)
+      .select("id_pelanggan, nama")
+      .eq("nomor_whatsapp", whatsapp)
       .limit(1);
     if (kembar && kembar.length > 0) {
       return NextResponse.json(
@@ -142,11 +148,11 @@ export async function handlePost(request: Request) {
 
     const { data, error } = await admin
       .from("pelanggan")
-      .insert({ nama, whatsapp, tgl_lahir: tglLahir })
-      .select("id")
+      .insert({ nama, nomor_whatsapp: whatsapp, tgl_lahir: tglLahir })
+      .select("id_pelanggan")
       .single();
     if (error) throw new Error(error.message);
-    return NextResponse.json({ id: data.id }, { status: 201 });
+    return NextResponse.json({ id: data.id_pelanggan }, { status: 201 });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Gagal menyimpan pelanggan." },
@@ -171,8 +177,8 @@ export async function handlePatch(request: Request) {
     const admin = getKlienAdmin();
     const { error } =
       aksi === "arsip"
-        ? await admin.rpc("arsipkan_pelanggan", { p_pelanggan_id: id, p_alasan: alasan })
-        : await admin.rpc("kembalikan_pelanggan", { p_pelanggan_id: id });
+        ? await admin.rpc("arsipkan_pelanggan", { p_id_pelanggan: id, p_alasan: alasan })
+        : await admin.rpc("kembalikan_pelanggan", { p_id_pelanggan: id });
     if (error) throw new Error(error.message);
     return NextResponse.json({ ok: true });
   } catch (e) {

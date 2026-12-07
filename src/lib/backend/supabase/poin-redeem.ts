@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { adaKunciAdmin, getKlienAdmin } from "@/lib/supabase/admin";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const POLA_ID = /^[A-Z]{3}-\d{4}$/;
 const ROLES_STAFF = new Set(["admin", "manager", "kasir"]);
 
 /**
@@ -16,7 +16,7 @@ async function saldoLedger(
   admin: ReturnType<typeof getKlienAdmin>,
   pelangganId: string,
 ): Promise<number | null> {
-  const { data, error } = await admin.rpc("saldo_poin", { p_pelanggan_id: pelangganId });
+  const { data, error } = await admin.rpc("saldo_poin", { p_id_pelanggan: pelangganId });
   if (error) {
     console.error("[redeem poin] saldo_poin gagal", error.code, error.message);
     return null;
@@ -59,7 +59,7 @@ export async function handlePost(
   }
 
   const { pelanggan_id, poin } = body as Record<string, unknown>;
-  if (typeof pelanggan_id !== "string" || !UUID.test(pelanggan_id)) {
+  if (typeof pelanggan_id !== "string" || !POLA_ID.test(pelanggan_id)) {
     return NextResponse.json({ error: "Pelanggan tidak valid." }, { status: 400 });
   }
   if (typeof poin !== "number" || !Number.isSafeInteger(poin) || poin < 5) {
@@ -69,9 +69,9 @@ export async function handlePost(
   const saldoSebelum = await saldoLedger(admin, pelanggan_id);
 
   const { data: hasil, error } = await admin.rpc("tukar_poin", {
-    p_pelanggan_id: pelanggan_id,
+    p_id_pelanggan: pelanggan_id,
     p_poin: poin,
-    p_transaksi_id: null,
+    p_id_transaksi: null,
   });
   if (error) {
     const pesan = error.message.toLowerCase().includes("poin tidak cukup")
@@ -89,7 +89,7 @@ export async function handlePost(
     const { error: errorCache } = await admin
       .from("pelanggan")
       .update({ poin: saldoSesudah })
-      .eq("id", pelanggan_id);
+      .eq("id_pelanggan", pelanggan_id);
     if (errorCache) {
       console.error("[redeem poin] gagal menyamakan cache saldo", errorCache.message);
     }

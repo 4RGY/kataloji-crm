@@ -50,16 +50,16 @@ export async function handleGet() {
       admin
         .from("transaksi")
         .select(
-          "id, external_ref, total, tanggal_majoo, kode_pelanggan_majoo, nama_pelanggan_majoo, metode_bayar, created_at",
+          "id_transaksi, external_ref, total, tanggal_majoo, kode_pelanggan_majoo, nama_pelanggan_majoo, metode_bayar, dibuat_pada",
         )
         .eq("status_pencocokan", "menunggu_pencocokan")
-        .order("created_at", { ascending: false })
+        .order("dibuat_pada", { ascending: false })
         .range(dari, sampai),
     ),
     ambilSemua<BarisPelangganKandidat>((dari, sampai) =>
       admin
         .from("pelanggan")
-        .select("id, nama, whatsapp, kode_majoo, poin")
+        .select("id_pelanggan, nama, nomor_whatsapp, kode_majoo, poin")
         .order("nama", { ascending: true })
         .range(dari, sampai),
     ),
@@ -103,8 +103,8 @@ export async function handlePost(request: Request) {
   // Pastikan transaksinya masih menunggu (bukan sudah tertaut / anonim).
   const { data: trx } = await admin
     .from("transaksi")
-    .select("id, external_ref, status_pencocokan, total, kode_pelanggan_majoo, nama_pelanggan_majoo")
-    .eq("id", transaksi_id)
+    .select("id_transaksi, external_ref, status_pencocokan, total, kode_pelanggan_majoo, nama_pelanggan_majoo")
+    .eq("id_transaksi", transaksi_id)
     .maybeSingle();
 
   if (!trx) {
@@ -122,8 +122,8 @@ export async function handlePost(request: Request) {
 
   const { data: pel } = await admin
     .from("pelanggan")
-    .select("id, nama")
-    .eq("id", pelanggan_id)
+    .select("id_pelanggan, nama")
+    .eq("id_pelanggan", pelanggan_id)
     .maybeSingle();
 
   if (!pel) {
@@ -138,8 +138,8 @@ export async function handlePost(request: Request) {
   // terhubung. Jangan hitung ulang di aplikasi: satu sumber kebenaran.
   const { error } = await admin
     .from("transaksi")
-    .update({ pelanggan_id, status_pencocokan: "terhubung" })
-    .eq("id", transaksi_id);
+    .update({ id_pelanggan: pelanggan_id, status_pencocokan: "terhubung" })
+    .eq("id_transaksi", transaksi_id);
 
   if (error) {
     return NextResponse.json(

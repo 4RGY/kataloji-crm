@@ -78,8 +78,8 @@ export async function handleGet(request: Request) {
 
     const { data: transaksi, error } = await admin
       .from("transaksi")
-      .select("*, pelanggan(id, nama, whatsapp, poin, kode_majoo)")
-      .eq("id", detailId)
+      .select("*, pelanggan(id_pelanggan, nama, nomor_whatsapp, poin, kode_majoo)")
+      .eq("id_transaksi", detailId)
       .maybeSingle();
 
     if (error) {
@@ -90,9 +90,9 @@ export async function handleGet(request: Request) {
     }
 
     const { data: ledger, error: eLedger } = await admin
-      .from("point_ledger")
+      .from("ledger_poin")
       .select("*")
-      .eq("transaksi_id", detailId)
+      .eq("id_transaksi", detailId)
       .order("created_at", { ascending: true });
 
     if (eLedger) {
@@ -143,11 +143,11 @@ export async function handleGet(request: Request) {
     (batasDari, batasSampai) => {
       let q = admin
         .from("transaksi")
-        .select("*, pelanggan(nama, whatsapp, kode_majoo, poin)")
-        .order("created_at", { ascending: false })
+        .select("*, pelanggan(nama, nomor_whatsapp, kode_majoo, poin)")
+        .order("dibuat_pada", { ascending: false })
         .range(batasDari, batasSampai);
 
-      if (source) q = q.eq("source", source);
+      if (source) q = q.eq("sumber", source);
       if (status) q = q.eq("status_pencocokan", status);
       if (dari) q = q.gte("tanggal_majoo", dari);
       if (sampai) q = q.lte("tanggal_majoo", sampai);

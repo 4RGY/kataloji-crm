@@ -17,9 +17,9 @@ export async function handleGet() {
   const { data, error } = await admin
     .from("promo")
     .select("*")
-    .order("created_at", { ascending: false });
+    .order("dibuat_pada", { ascending: false });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ promo: data ?? [] });
+  return NextResponse.json({ promo: (data ?? []).map((p: Record<string, unknown>) => ({ ...p, id: p.id_promo })) }, { status: 200 });
 }
 
 const TIPE_VALID = ["diskon_persen", "diskon_tetap", "bundle"] as const;
@@ -65,9 +65,9 @@ export async function handlePost(request: Request) {
   try {
     const data = bacaMasukan((await request.json()) as MasukanPromo);
     const admin = getKlienAdmin();
-    const { data: dibuat, error } = await admin.from("promo").insert(data).select("id").single();
+    const { data: dibuat, error } = await admin.from("promo").insert(data).select("id_promo").single();
     if (error) throw new Error(error.message);
-    return NextResponse.json({ id: dibuat.id }, { status: 201 });
+    return NextResponse.json({ id: dibuat.id_promo }, { status: 201 });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Gagal menyimpan promo." },
@@ -83,7 +83,7 @@ export async function handlePatch(request: Request) {
     if (!id) throw new Error("id promo wajib dikirim.");
     const data = bacaMasukan(body);
     const admin = getKlienAdmin();
-    const { error } = await admin.from("promo").update(data).eq("id", id);
+    const { error } = await admin.from("promo").update(data).eq("id_promo", id);
     if (error) throw new Error(error.message);
     return NextResponse.json({ ok: true });
   } catch (e) {
@@ -98,7 +98,7 @@ export async function handleDelete(request: Request) {
   const id = new URL(request.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id promo wajib dikirim." }, { status: 400 });
   const admin = getKlienAdmin();
-  const { error } = await admin.from("promo").delete().eq("id", id);
+  const { error } = await admin.from("promo").delete().eq("id_promo", id);
   // Id bukan UUID yang sah -> Postgres menolak sintaks, perlakukan sebagai
   // "tidak ditemukan" agar perilakunya sama dengan backend SQLite.
   if (error) {

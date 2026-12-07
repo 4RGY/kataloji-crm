@@ -35,21 +35,21 @@ export async function handleGet() {
       ambilSemua<Record<string, unknown>>((dari, sampai) =>
         admin
           .from("pelanggan")
-          .select("id, nama, whatsapp, tgl_lahir")
-          .order("created_at", { ascending: false })
+          .select("id_pelanggan, nama, nomor_whatsapp, tgl_lahir")
+          .order("dibuat_pada", { ascending: false })
           .range(dari, sampai),
       ),
       ambilSemua<Record<string, unknown>>((dari, sampai) =>
         admin
           .from("transaksi")
-          .select("pelanggan_id, created_at")
-          .order("created_at", { ascending: false })
+          .select("id_pelanggan, dibuat_pada")
+          .order("dibuat_pada", { ascending: false })
           .range(dari, sampai),
       ),
       ambilSemua<Record<string, unknown>>((dari, sampai) =>
         admin
-          .from("point_ledger")
-          .select("pelanggan_id, tipe, sisa, kedaluwarsa_pada")
+          .from("ledger_poin")
+          .select("id_pelanggan, tipe, sisa, kedaluwarsa_pada, created_at")
           .order("created_at", { ascending: false })
           .range(dari, sampai),
       ),
@@ -57,7 +57,7 @@ export async function handleGet() {
 
     const { data: kirim, error: errKirim } = await admin
       .from("campaign_kirim")
-      .select("pelanggan_id, segmen, dikirim_pada");
+      .select("id_pelanggan, segmen, dikirim_pada");
 
     return NextResponse.json({
       pelanggan,
@@ -89,14 +89,14 @@ export async function handlePost(request: Request) {
     const pesan = typeof body.pesan === "string" ? body.pesan : "";
     const pengirim = typeof body.dikirim_oleh === "string" ? body.dikirim_oleh : null;
     if (!pelangganId || !segmen || !pesan) {
-      throw new Error("pelanggan_id, segmen, dan pesan wajib dikirim.");
+      throw new Error("id_pelanggan, segmen, dan pesan wajib dikirim.");
     }
 
     const admin = getKlienAdmin();
     const { data, error } = await admin
       .from("campaign_kirim")
-      .insert({ pelanggan_id: pelangganId, segmen, pesan, dikirim_oleh: pengirim })
-      .select("pelanggan_id, segmen, dikirim_pada")
+      .insert({ id_pelanggan: pelangganId, segmen, pesan, nama_pengirim: pengirim })
+      .select("id_pelanggan, segmen, dikirim_pada")
       .single();
     if (error) throw new Error(error.message);
     return NextResponse.json({ ok: true, kiriman: data }, { status: 201 });

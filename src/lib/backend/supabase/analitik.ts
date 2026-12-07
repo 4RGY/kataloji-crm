@@ -30,30 +30,50 @@ async function ambilSemua<T>(
 export async function handleGet() {
   const admin = getKlienAdmin();
   try {
-    const [transaksi, pelanggan, penukaran] = await Promise.all([
+    const [transaksiMentah, pelangganMentah, penukaran] = await Promise.all([
       ambilSemua<Record<string, unknown>>((dari, sampai) =>
         admin
           .from("transaksi")
-          .select("id, total, diskon, poin_dipakai, poin_didapat, pelanggan_id, created_at, tanggal_majoo, items, source")
-          .order("created_at", { ascending: true })
+          .select("id_transaksi, total, diskon, potongan_poin, poin_didapat, id_pelanggan, dibuat_pada, tanggal_majoo, items, sumber")
+          .order("dibuat_pada", { ascending: true })
           .range(dari, sampai),
       ),
       ambilSemua<Record<string, unknown>>((dari, sampai) =>
         admin
           .from("pelanggan")
-          .select("id, nama, tgl_lahir, created_at, poin")
-          .order("created_at", { ascending: true })
+          .select("id_pelanggan, nama, tgl_lahir, dibuat_pada, poin")
+          .order("dibuat_pada", { ascending: true })
           .range(dari, sampai),
       ),
       ambilSemua<Record<string, unknown>>((dari, sampai) =>
         admin
-          .from("point_ledger")
-          .select("pelanggan_id, poin_keluar, created_at, transaksi_id")
+          .from("ledger_poin")
+          .select("id_pelanggan, poin_keluar, created_at, id_transaksi")
           .eq("tipe", "redeem")
           .order("created_at", { ascending: true })
           .range(dari, sampai),
       ),
     ]);
+    // Petakan ke nama field yang dikonsumsi frontend (English).
+    const transaksi = transaksiMentah.map((r) => ({
+      id: r.id_transaksi,
+      total: r.total,
+      diskon: r.diskon,
+      poin_dipakai: r.potongan_poin,
+      poin_didapat: r.poin_didapat,
+      pelanggan_id: r.id_pelanggan,
+      created_at: r.dibuat_pada,
+      tanggal_majoo: r.tanggal_majoo,
+      items: r.items,
+      source: r.sumber,
+    }));
+    const pelanggan = pelangganMentah.map((r) => ({
+      id: r.id_pelanggan,
+      nama: r.nama,
+      tanggal_lahir: r.tgl_lahir,
+      created_at: r.dibuat_pada,
+      poin: r.poin,
+    }));
     return NextResponse.json({ transaksi, pelanggan, penukaran });
   } catch (e) {
     return NextResponse.json(

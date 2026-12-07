@@ -30,19 +30,19 @@ async function ambilSemua<T>(
 export async function handleGet() {
   const admin = getKlienAdmin();
 
-  const transaksi = await ambilSemua<Record<string, unknown>>((dari, sampai) =>
+  const transaksiRaw = await ambilSemua<Record<string, unknown>>((dari, sampai) =>
     admin
       .from("transaksi")
-      .select("id, total, diskon, poin_dipakai, poin_didapat, created_at, tanggal_majoo, pelanggan_id, source")
-      .order("created_at", { ascending: false })
+      .select("id_transaksi, total, diskon, potongan_poin, poin_didapat, id_pelanggan, dibuat_pada, tanggal_majoo, sumber")
+      .order("dibuat_pada", { ascending: false })
       .range(dari, sampai),
   );
 
-  const pelanggan = await ambilSemua<Record<string, unknown>>((dari, sampai) =>
+  const pelangganRaw = await ambilSemua<Record<string, unknown>>((dari, sampai) =>
     admin
       .from("pelanggan")
-      .select("id, created_at, nama")
-      .order("created_at", { ascending: false })
+      .select("id_pelanggan, dibuat_pada, nama")
+      .order("dibuat_pada", { ascending: false })
       .range(dari, sampai),
   );
 
@@ -52,14 +52,32 @@ export async function handleGet() {
   try {
     ledger = await ambilSemua<Record<string, unknown>>((dari, sampai) =>
       admin
-        .from("point_ledger")
-        .select("pelanggan_id, tipe, poin_masuk, poin_keluar, sisa, kedaluwarsa_pada")
+        .from("ledger_poin")
+        .select("id_pelanggan, tipe, poin_masuk, poin_keluar, sisa, kedaluwarsa_pada, created_at")
         .order("created_at", { ascending: false })
         .range(dari, sampai),
     );
   } catch {
     ledger = [];
   }
+
+  const transaksi = transaksiRaw.map((r) => ({
+    id: r.id_transaksi,
+    total: r.total,
+    diskon: r.diskon,
+    poin_dipakai: r.potongan_poin,
+    poin_didapat: r.poin_didapat,
+    pelanggan_id: r.id_pelanggan,
+    created_at: r.dibuat_pada,
+    tanggal_majoo: r.tanggal_majoo,
+    source: r.sumber,
+  }));
+
+  const pelanggan = pelangganRaw.map((r) => ({
+    id: r.id_pelanggan,
+    created_at: r.dibuat_pada,
+    nama: r.nama,
+  }));
 
   return NextResponse.json({ transaksi, pelanggan, ledger });
 }
