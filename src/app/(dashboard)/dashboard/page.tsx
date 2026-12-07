@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
-import { ambilSemua } from "@/lib/supabase/ambil-semua";
 import { NILAI_POIN } from "@/lib/poin";
 import { kunciHariLaporanAtauNull } from "@/lib/hari-laporan";
 import { namaPanggilan } from "@/lib/staf";
@@ -123,56 +122,36 @@ export default function DashboardPage() {
   // Ambil semua transaksi + tanggal daftar pelanggan. SetState hanya
   // terjadi setelah await, jadi aman terhadap aturan set-state-in-effect.
   const ambilData = useCallback(async () => {
-    // Wajib berhalaman. `.limit(2000)` TIDAK menembus batas 1000 milik
-    // PostgREST: server tetap hanya mengirim 1000 baris pertama tanpa
-    // error. Akibatnya omzet pada rentang "Semua" terhitung kurang dari
-    // yang sebenarnya. ambilSemua() memecahnya jadi beberapa permintaan.
-    const [t, p, l] = await Promise.all([
-      ambilSemua<Transaksi>((dari, sampai) =>
-        supabase
-          .from("transaksi")
-          .select("id, total, diskon, poin_dipakai, poin_didapat, created_at, tanggal_majoo, pelanggan_id, source")
-          .order("created_at", { ascending: false })
-          .range(dari, sampai),
-      ),
-      ambilSemua<PelangganRingkas>((dari, sampai) =>
-        supabase
-          .from("pelanggan")
-          .select("id, created_at, nama")
-          .order("created_at", { ascending: false })
-          .range(dari, sampai),
-      ),
-      ambilSemua<BarisLedger>((dari, sampai) =>
-        supabase
-          .from("point_ledger")
-          .select("pelanggan_id, tipe, poin_masuk, poin_keluar, sisa, kedaluwarsa_pada")
-          .order("created_at", { ascending: false })
-          .range(dari, sampai),
-      ),
-    ]);
-    return { t, p, l };
-  }, [supabase]);
+    // Data dashboard diambil lewat /api/dashboard (dispatcher backend),
+    // bukan query Supabase langsung dari browser. Paginasi penuh tetap
+    // dilakukan di server agar omzet rentang "Semua" tidak terpotong.
+    const res = await fetch("/api/dashboard", { cache: "no-store" });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json?.error || "Gagal memuat data dashboard");
+    return {
+      t: (json.transaksi || []) as Transaksi[],
+      p: (json.pelanggan || []) as PelangganRingkas[],
+      l: (json.ledger || []) as BarisLedger[],
+    };
+  }, []);
 
   useEffect(() => {
     let aktif = true;
     (async () => {
-      const { t, p, l } = await ambilData();
-      if (!aktif) return;
-      if (t.error || p.error) {
+      try {
+        const { t, p, l } = await ambilData();
+        if (!aktif) return;
+        setGalat(null);
+        setTransaksi(t);
+        setPelanggan(p);
+        setLedger(l);
+      } catch (e) {
+        if (!aktif) return;
         setGalat("Gagal memuat data dashboard.");
         setTransaksi([]);
         setPelanggan([]);
         setLedger([]);
-      } else {
-        setGalat(null);
-        setTransaksi(t.data);
-        setPelanggan(p.data);
-        // Kegagalan membaca buku besar poin sengaja TIDAK menggagalkan
-        // seluruh dashboard. Omzet dan grafik tetap tampil, hanya papan
-        // loyalitas yang kosong. Kalau digabung, satu tabel bermasalah
-        // membuat pemilik kehilangan seluruh laporan hariannya.
-        setLedger(l.error ? [] : l.data);
-        if (l.error) catatGalat("baca ledger poin dashboard", l.error);
+        catatGalat("muat dashboard", e);
       }
       setMemuat(false);
     })();
@@ -183,15 +162,15 @@ export default function DashboardPage() {
 
   async function muatUlang() {
     setMemuat(true);
-    const { t, p, l } = await ambilData();
-    if (t.error || p.error) {
-      setGalat("Gagal memuat data dashboard.");
-    } else {
+    try {
+      const { t, p, l } = await ambilData();
       setGalat(null);
-      setTransaksi(t.data);
-      setPelanggan(p.data);
-      setLedger(l.error ? [] : l.data);
-      if (l.error) catatGalat("baca ledger poin dashboard", l.error);
+      setTransaksi(t);
+      setPelanggan(p);
+      setLedger(l);
+    } catch (e) {
+      setGalat("Gagal memuat data dashboard.");
+      catatGalat("muat ulang dashboard", e);
     }
     setMemuat(false);
   }
