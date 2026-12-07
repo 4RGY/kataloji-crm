@@ -64,3 +64,6 @@ __pycache__/
 /d1/*.db-journal
 # pemetaan UUID lama -> ID baru (berisi referensi data) — JANGAN commit
 /d1/id_map.json
+
+# DB uji lokal (dibuat ulang dari init_db.py)
+d1/kataloji-uji.db*
