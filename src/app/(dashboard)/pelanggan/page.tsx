@@ -15,7 +15,6 @@ import {
 import { DialogKonfirmasi } from "@/components/dialog-konfirmasi";
 import { DialogCatatPoinKitapos } from "@/components/dialog-catat-poin-kitapos";
 import { createClient } from "@/lib/supabase/client";
-import { ambilSemua } from "@/lib/supabase/ambil-semua";
 import { NILAI_POIN } from "@/lib/poin";
 import { namaBerkasBertanggal, susunCsv, unduhCsv } from "@/lib/ekspor-csv";
 import {
@@ -172,45 +171,26 @@ export default function PelangganPage() {
     // Kolom arsip baru ada setelah supabase/arsip-pelanggan.sql dijalankan.
     // Selama belum, PostgREST menolak seluruh query hanya karena satu kolom
     // tidak dikenal, sehingga daftar pelanggan ikut kosong. Karena itu kolom
-    // arsip diminta lebih dulu, dan kalau ditolak diulang tanpa kolom itu.
-    const KOLOM_ARSIP =
-      "id, nama, whatsapp, tgl_lahir, poin, created_at, diarsipkan_pada, alasan_arsip";
-    const KOLOM_DASAR = "id, nama, whatsapp, tgl_lahir, poin, created_at";
-
-    let kolom = KOLOM_ARSIP;
-    const cobaArsip = await supabase.from("pelanggan").select("diarsipkan_pada").limit(1);
-    const arsipSiap = !cobaArsip.error;
-    if (!arsipSiap) kolom = KOLOM_DASAR;
-
-    const [hasilPelanggan, hasilTransaksi] = await Promise.all([
-      ambilSemua<Pelanggan>((dari, sampai) =>
-        supabase
-          .from("pelanggan")
-          .select(kolom)
-          .order("nama", { ascending: true })
-          .range(dari, sampai),
-      ),
-      ambilSemua<TransaksiRingkas>((dari, sampai) =>
-        supabase
-          .from("transaksi")
-          .select("id, total, created_at, pelanggan_id, dicatat_oleh_nama, external_ref")
-          .order("created_at", { ascending: false })
-          .range(dari, sampai),
-      ),
-    ]);
-
-    if (hasilPelanggan.error) {
-      return { data: [], error: hasilPelanggan.error, arsipSiap, terpotong: false };
+    // Daftar pelanggan diambil lewat /api/pelanggan (dispatcher backend), bukan
+    // query Supabase langsung dari browser.
+    const res = await fetch("/api/pelanggan", { cache: "no-store" });
+    const json = await res.json();
+    if (!res.ok) {
+      return {
+        data: [],
+        error: { message: json?.error || "Gagal memuat daftar pelanggan" },
+        arsipSiap: true,
+        terpotong: false,
+      };
     }
 
-    const peta = kelompokkanPerPelanggan(hasilTransaksi.data);
-    // Kegagalan membaca transaksi TIDAK membuat halaman gagal total. Daftar
-    // pelanggan tetap tampil, hanya angka kunjungannya kosong. Kalau keduanya
-    // digabung jadi satu kegagalan, kasir kehilangan akses ke data yang
-    // sebenarnya masih bisa dibaca.
-    if (hasilTransaksi.error) catatGalat("baca transaksi pelanggan", hasilTransaksi.error);
+    const arsipSiap = Boolean(json.arsipSiap);
+    const barisPelanggan = (json.pelanggan || []) as Pelanggan[];
+    const barisTransaksi = (json.transaksi || []) as TransaksiRingkas[];
 
-    const data: BarisPelanggan[] = hasilPelanggan.data.map((p) => {
+    const peta = kelompokkanPerPelanggan(barisTransaksi);
+
+    const data: BarisPelanggan[] = barisPelanggan.map((p) => {
       const ringkas = hitungRingkasan(peta.get(p.id) ?? []);
       return {
         ...p,
@@ -222,13 +202,8 @@ export default function PelangganPage() {
       };
     });
 
-    return {
-      data,
-      error: null,
-      arsipSiap,
-      terpotong: hasilPelanggan.terpotong || hasilTransaksi.terpotong,
-    };
-  }, [supabase]);
+    return { data, error: null, arsipSiap, terpotong: false };
+  }, []);
 
   useEffect(() => {
     let aktif = true;
@@ -279,16 +254,18 @@ export default function PelangganPage() {
 
   async function arsipkan(p: BarisPelanggan, alasan: string) {
     setMengarsip(p.id);
-    const { error } = await supabase.rpc("arsipkan_pelanggan", {
-      p_pelanggan_id: p.id,
-      p_alasan: alasan.trim() || null,
+    const res = await fetch("/api/pelanggan", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: p.id, aksi: "arsip", alasan: alasan.trim() || null }),
     });
+    const json = await res.json();
     setMengarsip(null);
 
-    if (error) {
-      catatGalat("arsipkan pelanggan", error);
+    if (!res.ok) {
+      catatGalat("arsipkan pelanggan", json?.error);
       toast.error("Gagal mengarsipkan pelanggan.", {
-        description: pesanGalat(error, "Coba lagi sebentar."),
+        description: pesanGalat(json?.error, "Coba lagi sebentar."),
       });
       return;
     }
@@ -301,15 +278,18 @@ export default function PelangganPage() {
 
   async function kembalikan(p: BarisPelanggan) {
     setMengarsip(p.id);
-    const { error } = await supabase.rpc("kembalikan_pelanggan", {
-      p_pelanggan_id: p.id,
+    const res = await fetch("/api/pelanggan", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: p.id, aksi: "kembalikan" }),
     });
+    const json = await res.json();
     setMengarsip(null);
 
-    if (error) {
-      catatGalat("kembalikan pelanggan", error);
+    if (!res.ok) {
+      catatGalat("kembalikan pelanggan", json?.error);
       toast.error("Gagal mengembalikan pelanggan.", {
-        description: pesanGalat(error, "Coba lagi sebentar."),
+        description: pesanGalat(json?.error, "Coba lagi sebentar."),
       });
       return;
     }
@@ -327,18 +307,16 @@ export default function PelangganPage() {
       // setState di dalam async IIFE, bukan sinkron di body effect: React
       // menolak setState sinkron di sini karena memicu render berantai.
       setMemuatLedger(true);
-      const { data, error } = await supabase
-        .from("point_ledger")
-        .select("id, tipe, poin_masuk, poin_keluar, sisa, kedaluwarsa_pada, keterangan, created_at")
-        .eq("pelanggan_id", pilihId)
-        .order("created_at", { ascending: false })
-        .limit(30);
+      const res = await fetch(`/api/pelanggan?id=${encodeURIComponent(pilihId)}`, {
+        cache: "no-store",
+      });
+      const json = await res.json();
       if (!aktif) return;
-      if (error) {
-        catatGalat("baca riwayat poin", error);
+      if (!res.ok) {
+        catatGalat("baca riwayat poin", json?.error);
         setLedger([]);
       } else {
-        setLedger((data ?? []) as unknown as BarisLedger[]);
+        setLedger((json.ledger ?? []) as BarisLedger[]);
       }
       setMemuatLedger(false);
     })();
@@ -442,30 +420,32 @@ export default function PelangganPage() {
     const nomor = normalisasiWhatsapp(form.whatsapp);
     setMenyimpan(true);
 
-    // Satu nomor WhatsApp = satu pelanggan (BR-CUS).
-    const { data: kembar } = await supabase
-      .from("pelanggan")
-      .select("id, nama")
-      .eq("whatsapp", nomor)
-      .limit(1);
-
-    if (kembar && kembar.length > 0) {
+    const resCek = await fetch(`/api/pelanggan?cek_whatsapp=${encodeURIComponent(nomor)}`, {
+      cache: "no-store",
+    });
+    if (resCek.status === 409) {
+      const jsonCek = await resCek.json();
       toast.error("Nomor WhatsApp sudah terdaftar.", {
-        description: `Sudah tercatat atas nama ${kembar[0].nama}.`,
+        description: jsonCek?.error || "Gunakan nomor lain.",
       });
       setMenyimpan(false);
       return;
     }
 
-    const { error } = await supabase.from("pelanggan").insert({
-      nama: form.nama.trim(),
-      whatsapp: nomor,
-      tgl_lahir: form.tgl_lahir,
+    const res = await fetch("/api/pelanggan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        nama: form.nama.trim(),
+        whatsapp: nomor,
+        tgl_lahir: form.tgl_lahir,
+      }),
     });
+    const json = await res.json();
 
-    if (error) {
-      catatGalat("simpan pelanggan", error);
-      toast.error(pesanGalat(error, "Gagal menyimpan pelanggan. Coba lagi."));
+    if (!res.ok) {
+      catatGalat("simpan pelanggan", json?.error);
+      toast.error(pesanGalat(json?.error, "Gagal menyimpan pelanggan. Coba lagi."));
       setMenyimpan(false);
       return;
     }
