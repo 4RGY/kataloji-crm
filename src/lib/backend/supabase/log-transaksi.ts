@@ -56,12 +56,55 @@ type BarisTransaksiLog = {
   status_pencocokan: string | null;
   tanggal_majoo: string | null;
   pelanggan: {
+    id: string;
     nama: string;
     whatsapp: string;
     kode_majoo: string | null;
     poin: number;
   } | null;
 };
+
+/**
+ * Petakan baris mentah `transaksi` dari DB ke bentuk yang dibaca halaman.
+ *
+ * Live schema memakai nama Indonesia (sumber, id_pelanggan, id_pencatat,
+ * dibuat_pada, nomor_whatsapp) sedangkan halaman Log Transaksi membaca
+ * properti English (source, pelanggan_id, created_at, whatsapp). Tanpa
+ * pemetaan ini semua kolom itu terbaca `undefined` sehingga kolom Sumber
+ * kosong dan waktu tampil "Tidak tercatat".
+ */
+function petakanBarisLog(r: Record<string, unknown>): BarisTransaksiLog {
+  const p = (r.pelanggan ?? null) as Record<string, unknown> | null;
+  return {
+    id: (r.id_transaksi as string) ?? "",
+    pelanggan_id: (r.id_pelanggan as string) ?? null,
+    total: (r.total as number) ?? 0,
+    diskon: (r.diskon as number) ?? 0,
+    poin_dipakai: (r.poin_dipakai as number) ?? 0,
+    poin_didapat: (r.poin_didapat as number) ?? 0,
+    items: (r.items as unknown[]) ?? [],
+    external_ref: (r.external_ref as string) ?? null,
+    created_at: (r.dibuat_pada as string) ?? "",
+    source: (r.sumber as string) ?? null,
+    dicatat_oleh: (r.id_pencatat as string) ?? null,
+    dicatat_oleh_nama: (r.dicatat_oleh_nama as string) ?? null,
+    dicatat_pada: (r.dicatat_pada as string) ?? null,
+    metode_bayar: (r.metode_bayar as string) ?? null,
+    kode_pelanggan_majoo: (r.kode_pelanggan_majoo as string) ?? null,
+    nama_pelanggan_majoo: (r.nama_pelanggan_majoo as string) ?? null,
+    status_pencocokan: (r.status_pencocokan as string) ?? null,
+    tanggal_majoo: (r.tanggal_majoo as string) ?? null,
+    pelanggan: p
+      ? {
+          id: (p.id_pelanggan as string) ?? "",
+          nama: (p.nama as string) ?? "",
+          whatsapp: (p.nomor_whatsapp as string) ?? "",
+          kode_majoo: (p.kode_majoo as string) ?? null,
+          poin: (p.poin as number) ?? 0,
+        }
+      : null,
+  };
+}
 
 /**
  * Handler log-transaksi untuk backend Supabase (produksi).
@@ -76,7 +119,7 @@ export async function handleGet(request: Request) {
   if (detailId) {
     const admin = getKlienAdmin();
 
-    const { data: transaksi, error } = await admin
+    const { data: mentah, error } = await admin
       .from("transaksi")
       .select("*, pelanggan(id_pelanggan, nama, nomor_whatsapp, poin, kode_majoo)")
       .eq("id_transaksi", detailId)
@@ -85,9 +128,11 @@ export async function handleGet(request: Request) {
     if (error) {
       return NextResponse.json({ error: "Gagal memuat transaksi." }, { status: 500 });
     }
-    if (!transaksi) {
+    if (!mentah) {
       return NextResponse.json({ error: "Transaksi tidak ditemukan." }, { status: 404 });
     }
+    // Petakan ke bentuk English yang dibaca halaman (lihat petakanBarisLog).
+    const transaksi = petakanBarisLog(mentah as Record<string, unknown>);
 
     const { data: ledger, error: eLedger } = await admin
       .from("ledger_poin")
@@ -143,7 +188,7 @@ export async function handleGet(request: Request) {
     (batasDari, batasSampai) => {
       let q = admin
         .from("transaksi")
-        .select("*, pelanggan(nama, nomor_whatsapp, kode_majoo, poin)")
+        .select("*, pelanggan(id_pelanggan, nama, nomor_whatsapp, kode_majoo, poin)")
         .order("dibuat_pada", { ascending: false })
         .range(batasDari, batasSampai);
 
@@ -160,7 +205,8 @@ export async function handleGet(request: Request) {
     return NextResponse.json({ error }, { status: 500 });
   }
 
-  let hasil = data;
+  // Petakan ke bentuk English sebelum filter teks & dikirim ke halaman.
+  let hasil = (data ?? []).map((r) => petakanBarisLog(r as Record<string, unknown>));
   if (cari) {
     const k = cari.toLowerCase();
     hasil = hasil.filter((t) =>

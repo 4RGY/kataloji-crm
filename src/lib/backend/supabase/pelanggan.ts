@@ -124,6 +124,50 @@ export async function handleGet(request: Request) {
 
 type MasukanBaru = { nama?: unknown; whatsapp?: unknown; tgl_lahir?: unknown };
 
+/**
+ * Sisipkan kode pelanggan baru berformat PLG-XXXX (kolom id_pelanggan).
+ *
+ * Live schema menjadikan id_pelanggan NOT NULL tanpa default, sehingga
+ * INSERT tanpa kode selalu gagal 23502 dan nomor WhatsApp tidak pernah
+ * masuk ke CRM. Pola yang sama dipakai kataloji-web: ambil nomor terbesar
+ * lalu +1, ulangi kalau kena bentrok primary key (23505, race dua daftar).
+ */
+async function sisipkanPelanggan<T>(
+  admin: ReturnType<typeof getKlienAdmin>,
+  baris: Record<string, unknown>,
+  pilih: string,
+): Promise<T> {
+  const { data: terbesar, error: eKode } = await admin
+    .from("pelanggan")
+    .select("id_pelanggan")
+    .order("id_pelanggan", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (eKode) throw new Error(eKode.message);
+
+  let urut = 0;
+  const barisTerbesar = terbesar as Record<string, unknown> | null;
+  const m = (barisTerbesar?.id_pelanggan as string | undefined)?.match(
+    /^PLG-(\d+)$/,
+  );
+  if (m) urut = parseInt(m[1], 10);
+
+  for (let percobaan = 0; percobaan < 5; percobaan++) {
+    urut += 1;
+    const kode = "PLG-" + String(urut).padStart(4, "0");
+    const { data, error } = await admin
+      .from("pelanggan")
+      .insert({ ...baris, id_pelanggan: kode })
+      .select(pilih)
+      .single();
+    if (!error) return data as T;
+    // Bentrok id unik (race) -> coba nomor berikutnya.
+    if (error.code === "23505" || /duplicate key/i.test(error.message)) continue;
+    throw new Error(error.message);
+  }
+  throw new Error("Gagal menyimpan pelanggan setelah beberapa kali mencoba.");
+}
+
 export async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as MasukanBaru;
@@ -146,13 +190,12 @@ export async function handlePost(request: Request) {
       );
     }
 
-    const { data, error } = await admin
-      .from("pelanggan")
-      .insert({ nama, nomor_whatsapp: whatsapp, tgl_lahir: tglLahir })
-      .select("id_pelanggan")
-      .single();
-    if (error) throw new Error(error.message);
-    return NextResponse.json({ id: data.id_pelanggan }, { status: 201 });
+    const data = await sisipkanPelanggan<{ id_pelanggan: string }>(
+      admin,
+      { nama, nomor_whatsapp: whatsapp, tgl_lahir: tglLahir },
+      "id_pelanggan",
+    );
+    return NextResponse.json({ id: data?.id_pelanggan }, { status: 201 });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Gagal menyimpan pelanggan." },

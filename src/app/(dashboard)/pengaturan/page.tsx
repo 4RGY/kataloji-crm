@@ -56,7 +56,7 @@ const LABEL_SETTING: Record<string, string> = {
 };
 
 const SETTING_TRANSAKSI = ["ppn_persen", "biaya_layanan_persen", "nota_prefix"];
-const SETTING_LOYALITAS = ["poin_per_rupiah", "masa_kadaluwarsa_poin_bulan"];
+// SETTING_LOYALITAS dihapus — pengaturan loyalitas tidak lagi tersedia di UI.
 const SETTING_STRUK = [
   "struk_nama",
   "struk_alamat",
@@ -227,24 +227,7 @@ export default function HalamanPengaturan() {
             </div>
           </section>
 
-          {/* Pengaturan Loyalitas */}
-          <section className="rounded-xl border border-border bg-card p-5">
-            <h2 className="text-lg font-bold tracking-tight">Loyalitas</h2>
-            <p className="mb-4 mt-0.5 text-sm text-muted-foreground">
-              Dua angka di bawah ini benar-benar dipakai sistem. Nilai tukar poin
-              dan minimum tukar sengaja tidak dijadikan input karena masih
-              konstanta di kode, bukan pengaturan.
-            </p>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {SETTING_LOYALITAS.map(renderInput)}
-            </div>
-            <p className="mt-4 text-[11px] leading-relaxed text-muted-foreground">
-              Catatan: <span className="font-semibold">Rupiah per 1 Poin</span>{" "}
-              hanya berlaku sebagai cadangan saat tabel aturan poin belum punya
-              baris untuk tanggal transaksi. Kalau aturan poin sudah diisi, angka
-              di tabel itu yang menang.
-            </p>
-          </section>
+          {/* Pengaturan Loyalitas dihapus (tidak dipakai lagi). */}
 
           {/* Info Struk */}
           <section className="rounded-xl border border-border bg-card p-5">

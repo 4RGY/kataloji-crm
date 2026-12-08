@@ -12,6 +12,50 @@
 import { NextResponse } from "next/server";
 import { getKlienAdmin } from "@/lib/supabase/admin";
 
+/**
+ * Sisipkan baris dengan kode urut berformat PREFIX-XXXX (mis. PLG-0009 /
+ * TRX-0021). Live schema menjadikan id_pelanggan & id_transaksi NOT NULL
+ * tanpa default, jadi INSERT tanpa kode selalu gagal 23502. Ambil nomor
+ * terbesar lalu +1, ulangi kalau kena bentrok primary key (23505, race).
+ */
+async function sisipkanBerkode<T>(
+  admin: ReturnType<typeof getKlienAdmin>,
+  tabel: "pelanggan" | "transaksi",
+  kolomId: string,
+  prefix: string,
+  baris: Record<string, unknown>,
+  pilih: string,
+): Promise<T> {
+  const { data: terbesar, error: eKode } = await admin
+    .from(tabel)
+    .select(kolomId)
+    .order(kolomId, { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (eKode) throw new Error(eKode.message);
+
+  let urut = 0;
+  const barisTerbesar = terbesar as Record<string, unknown> | null;
+  const m = (barisTerbesar?.[kolomId] as string | undefined)?.match(
+    new RegExp("^" + prefix + "-(\\d+)$"),
+  );
+  if (m) urut = parseInt(m[1], 10);
+
+  for (let percobaan = 0; percobaan < 5; percobaan++) {
+    urut += 1;
+    const kode = prefix + "-" + String(urut).padStart(4, "0");
+    const { data, error } = await admin
+      .from(tabel)
+      .insert({ ...baris, [kolomId]: kode })
+      .select(pilih)
+      .single();
+    if (!error) return data as T;
+    if (error.code === "23505" || /duplicate key/i.test(error.message)) continue;
+    throw new Error(error.message);
+  }
+  throw new Error("Gagal menyimpan setelah beberapa kali mencoba.");
+}
+
 const KUNCI_STRUK = [
   "struk_nama",
   "struk_alamat",
@@ -55,8 +99,8 @@ export async function handleGet(request: Request) {
       .limit(30),
   ]);
 
-  // Kas kecil dihapus dari Supabase (tidak relevan) — selalu kosong
-  const kas: { nominal: number }[] = [];
+  // Pencatatan kas kecil (petty cash) sudah dihapus — backend tidak lagi
+  // menyediakan endpoint kas_kecil.
 
   // Map kolom Indonesia → field English yang frontend kasir harapkan
   type Baris = Record<string, unknown>;
@@ -83,10 +127,7 @@ export async function handleGet(request: Request) {
     promo: mapPromo,
     pengaturan: mapSettings,
     riwayat: mapRiwayat,
-    kasKecilHariIni: (kas ?? []).reduce(
-      (a: number, r: { nominal: number }) => a + (Number(r.nominal) || 0),
-      0,
-    ),
+    kasKecilHariIni: 0,
   });
 }
 
@@ -132,12 +173,12 @@ export async function handlePost(request: Request) {
       const nama = (body.nama ?? "").trim();
       const whatsapp = (body.whatsapp ?? "").trim();
       if (!nama || !whatsapp) throw new Error("Nama dan WhatsApp wajib diisi.");
-      const { data, error } = await admin
-        .from("pelanggan")
-        .insert({ nama, nomor_whatsapp: whatsapp, tgl_lahir: body.tgl_lahir || null })
-        .select("id_pelanggan, nama, nomor_whatsapp, poin")
-        .single();
-      if (error) throw new Error(error.message);
+      // id_pelanggan wajib diisi (NOT NULL tanpa default) -> generate PLG-XXXX.
+      const data = await sisipkanBerkode<{
+        id_pelanggan: string; nama: string; nomor_whatsapp: string; poin: number;
+      }>(admin, "pelanggan", "id_pelanggan", "PLG",
+        { nama, nomor_whatsapp: whatsapp, tgl_lahir: body.tgl_lahir || null },
+        "id_pelanggan, nama, nomor_whatsapp, poin");
       return NextResponse.json({
         pelanggan: data ? {
           id: data.id_pelanggan, nama: data.nama,
@@ -156,28 +197,26 @@ export async function handlePost(request: Request) {
       const total = Math.round(Number(body.total) || 0);
       if (total < 0) throw new Error("Total tidak boleh minus.");
 
-      const { data, error } = await admin
-        .from("transaksi")
-        .insert({
-          id_pelanggan: body.pelanggan_id ?? null,
-          subtotal: Math.round(Number(body.subtotal) || 0),
-          diskon: Math.round(Number(body.diskon) || 0),
-          ppn: Math.round(Number(body.ppn) || 0),
-          biaya_layanan: Math.round(Number(body.biaya_layanan) || 0),
-          total,
-          potongan_poin: Math.round(Number(body.poin_dipakai) || 0),
-          sumber: "crm_pos",
-          metode_bayar: body.metode_bayar ?? "tunai",
-          jumlah_bayar: Math.round(Number(body.jumlah_bayar) || 0),
-          kembalian: Math.round(Number(body.kembalian) || 0),
-          items,
-          dicatat_oleh: body.dicatat_oleh ?? null,
-          dicatat_oleh_nama: body.dicatat_oleh_nama ?? null,
-          dicatat_pada: new Date().toISOString(),
-        })
-        .select("id_transaksi, no_nota, poin_didapat")
-        .single();
-      if (error) throw new Error(error.message);
+      // id_transaksi wajib diisi (NOT NULL tanpa default) -> generate TRX-XXXX.
+      const data = await sisipkanBerkode<{
+        id_transaksi: string; no_nota: string | null; poin_didapat: number | null;
+      }>(admin, "transaksi", "id_transaksi", "TRX", {
+        id_pelanggan: body.pelanggan_id ?? null,
+        subtotal: Math.round(Number(body.subtotal) || 0),
+        diskon: Math.round(Number(body.diskon) || 0),
+        ppn: Math.round(Number(body.ppn) || 0),
+        biaya_layanan: Math.round(Number(body.biaya_layanan) || 0),
+        total,
+        potongan_poin: Math.round(Number(body.poin_dipakai) || 0),
+        sumber: "crm_pos",
+        metode_bayar: body.metode_bayar ?? "tunai",
+        jumlah_bayar: Math.round(Number(body.jumlah_bayar) || 0),
+        kembalian: Math.round(Number(body.kembalian) || 0),
+        items,
+        id_pencatat: body.dicatat_oleh ?? null,
+        dicatat_oleh_nama: body.dicatat_oleh_nama ?? null,
+        dicatat_pada: new Date().toISOString(),
+      }, "id_transaksi, no_nota, poin_didapat");
 
       // Item juga disimpan ke tabel transaksi_item (SQLite menyimpannya di JSON).
       const barisItem = items.map((i) => ({

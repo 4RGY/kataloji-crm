@@ -22,7 +22,6 @@ import {
   Flame,
   PauseCircle,
   Play,
-  Wallet,
   Pencil,
 } from "lucide-react";
 
@@ -45,6 +44,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { DialogStruk, type DataStruk } from "@/components/dialog-struk";
+import { jsPDF } from "jspdf";
 
 // ---- Tipe ----
 interface MenuKategori {
@@ -198,15 +198,6 @@ export default function TransaksiPage() {
   });
   const [dialogDitahanBuka, setDialogDitahanBuka] = useState(false);
 
-  // Fitur 3: Kas Kecil (Petty Cash Pengeluaran)
-  const [kasKeluarBuka, setKasKeluarBuka] = useState(false);
-  const [nominalKas, setNominalKas] = useState("");
-  const [kategoriKas, setKategoriKas] = useState("Bahan Baku");
-  const [keteranganKas, setKeteranganKas] = useState("");
-  const [loadingKas, setLoadingKas] = useState(false);
-  const [totalKasKeluarHariIni, setTotalKasKeluarHariIni] = useState(0);
-  const KATEGORI_KAS_KECIL = ["Bahan Baku", "Operasional", "Kebersihan", "Konsumsi", "Lainnya"];
-
   // Riwayat
   const [riwayat, setRiwayat] = useState<Transaksi[]>([]);
   const [memuatRiwayat, setMemuatRiwayat] = useState(true);
@@ -268,16 +259,7 @@ export default function TransaksiPage() {
     setMemuatRiwayat(false);
   }, []);
 
-  // Muat kas kecil hari ini
-  const ambilKasKecilHariIni = useCallback(async () => {
-    try {
-      const res = await fetch("/api/kasir", { cache: "no-store" });
-      const json = await res.json();
-      if (res.ok) setTotalKasKeluarHariIni(Number(json.kasKecilHariIni) || 0);
-    } catch {
-      // Abaikan: tabel kas kecil mungkin belum terpasang
-    }
-  }, []);
+  // Muat kas kecil hari ini dihapus (fitur kas keluar dihapus).
 
   useEffect(() => {
     let aktif = true;
@@ -285,7 +267,6 @@ export default function TransaksiPage() {
       await muatData();
       if (!aktif) return;
       await ambilRiwayat();
-      await ambilKasKecilHariIni();
       try {
         const saved = localStorage.getItem("kataloji_bills_ditahan");
         if (saved && aktif) {
@@ -299,7 +280,7 @@ export default function TransaksiPage() {
     return () => {
       aktif = false;
     };
-  }, [muatData, ambilRiwayat, ambilKasKecilHariIni]);
+  }, [muatData, ambilRiwayat]);
 
   // Menu terlaris dari frekuensi transaksi riwayat (Fitur 4)
   const menuTerlarisIds = useMemo(() => {
@@ -438,57 +419,6 @@ export default function TransaksiPage() {
       localStorage.setItem("kataloji_bills_ditahan", JSON.stringify(sisa));
     } catch {}
     toast.info("Pesanan ditahan dihapus.");
-  }
-
-  // Fitur 3: Simpan Kas Keluar (Petty Cash)
-  async function simpanKasKeluar() {
-    const nom = parseInt(nominalKas.replace(/\D/g, ""), 10);
-    if (!nom || nom <= 0) {
-      toast.error("Nominal kas keluar harus lebih dari 0.");
-      return;
-    }
-    if (!keteranganKas.trim()) {
-      toast.error("Keterangan kas keluar wajib diisi.");
-      return;
-    }
-
-    setLoadingKas(true);
-    try {
-      const { data: userData } = await supabase.auth.getUser();
-      const { data: profilData } = userData.user
-        ? await supabase.from("profile").select("nama").eq("id", userData.user.id).maybeSingle()
-        : { data: null };
-
-      const resKas = await fetch("/api/kasir", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          aksi: "kas_kecil",
-          nominal: nom,
-          kategori: kategoriKas,
-          keterangan: keteranganKas.trim(),
-          dicatat_oleh: userData.user?.id ?? null,
-          dicatat_oleh_nama: profilData?.nama ?? "Kasir",
-        }),
-      });
-      const jsonKas = await resKas.json();
-
-      if (!resKas.ok) {
-        console.warn("Gagal simpan ke DB kas_kecil:", jsonKas?.error);
-      }
-
-      setTotalKasKeluarHariIni((prev) => prev + nom);
-      toast.success(`Kas keluar Rp ${formatRupiah(nom)} dicatat.`, {
-        description: `${kategoriKas}: ${keteranganKas}`,
-      });
-      setKasKeluarBuka(false);
-      setNominalKas("");
-      setKeteranganKas("");
-    } catch (e) {
-      toast.error(pesanGalat(e, "Gagal mencatat kas keluar"));
-    } finally {
-      setLoadingKas(false);
-    }
   }
 
   function resetForm() {
@@ -772,15 +702,33 @@ export default function TransaksiPage() {
       if (dataStruk.struk_footer) baris.push(dataStruk.struk_footer);
 
       const teks = baris.join("\n");
-      const blob = new Blob([teks], { type: "text/plain;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
+      // Simpan sebagai PDF (monospace, lebar struk ~80mm) bukan .txt.
+      const doc = new jsPDF({ unit: "mm", format: [80, 200] });
+      const tinggi = doc.getTextDimensions(teks, { maxWidth: 72 }).h;
+      if (tinggi > 190) {
+        doc.deletePage(1);
+        doc.addPage("a5", "portrait");
+        doc.setFont("courier", "normal");
+        doc.setFontSize(9);
+        doc.text(teks, 4, 6, { maxWidth: 132 });
+        const aDinamis = document.createElement("a");
+        aDinamis.href = doc.output("bloburl").toString();
+        aDinamis.download = `struk-${dataStruk.no_nota || t.id}.pdf`;
+        document.body.appendChild(aDinamis);
+        aDinamis.click();
+        document.body.removeChild(aDinamis);
+        toast.success(`Struk ${dataStruk.no_nota || ""} terunduh`);
+        return;
+      }
+      doc.setFont("courier", "normal");
+      doc.setFontSize(9);
+      doc.text(teks, 4, 6, { maxWidth: 72 });
       const a = document.createElement("a");
-      a.href = url;
-      a.download = `struk-${dataStruk.no_nota || t.id}.txt`;
+      a.href = doc.output("bloburl").toString();
+      a.download = `struk-${dataStruk.no_nota || t.id}.pdf`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(url);
       toast.success(`Struk ${dataStruk.no_nota || ""} terunduh`);
     } catch (e) {
       toast.error(pesanGalat(e, "Gagal mengunduh struk"));
@@ -817,21 +765,7 @@ export default function TransaksiPage() {
           <header className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <h1 className="font-heading text-xl font-extrabold tracking-tight">Kasir</h1>
-              {totalKasKeluarHariIni > 0 && (
-                <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                  Kas Keluar: Rp {formatRupiah(totalKasKeluarHariIni)}
-                </span>
-              )}
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-11 gap-1.5 text-xs font-semibold"
-              onClick={() => setKasKeluarBuka(true)}
-            >
-              <Wallet className="h-3.5 w-3.5 text-muted-foreground" />
-              Kas Keluar
-            </Button>
           </header>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1558,86 +1492,6 @@ export default function TransaksiPage() {
               onClick={() => setDialogDitahanBuka(false)}
             >
               Tutup
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ===== DIALOG FITUR 3: PENCATATAN KAS KELUAR ===== */}
-      <Dialog open={kasKeluarBuka} onOpenChange={setKasKeluarBuka}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Catat Kas Keluar (Petty Cash)</DialogTitle>
-            <DialogDescription>
-              Catat uang kas kecil yang diambil dari laci untuk keperluan operasional kafe.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 py-2">
-            <div className="space-y-1">
-              <Label htmlFor="nominal-kas" className="text-xs font-semibold">Nominal Pengeluaran (Rp)</Label>
-              <Input
-                id="nominal-kas"
-                type="number"
-                placeholder="Contoh: 25000"
-                value={nominalKas}
-                onChange={(e) => setNominalKas(e.target.value)}
-                className="h-11 text-sm font-bold"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold">Kategori</Label>
-              <div className="flex flex-wrap gap-1.5">
-                {KATEGORI_KAS_KECIL.map((kat) => (
-                  <button
-                    key={kat}
-                    type="button"
-                    onClick={() => setKategoriKas(kat)}
-                    className={cn(
-                      "rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors",
-                      kategoriKas === kat
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-card text-muted-foreground hover:bg-muted"
-                    )}
-                  >
-                    {kat}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="keterangan-kas" className="text-xs font-semibold">Keterangan / Keperluan</Label>
-              <Input
-                id="keterangan-kas"
-                placeholder="Contoh: Beli es batu kristal 2 karung"
-                value={keteranganKas}
-                onChange={(e) => setKeteranganKas(e.target.value)}
-                className="h-11 text-sm"
-              />
-            </div>
-          </div>
-          <DialogFooter className="flex gap-2 sm:justify-end">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setKasKeluarBuka(false)}
-            >
-              Batal
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={loadingKas}
-              onClick={simpanKasKeluar}
-            >
-              {loadingKas ? (
-                <>
-                  <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                  Menyimpan...
-                </>
-              ) : (
-                "Simpan Kas Keluar"
-              )}
             </Button>
           </DialogFooter>
         </DialogContent>
