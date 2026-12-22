@@ -1,0 +1,23 @@
+-- ============================================================
+-- Migrasi: longgarkan CHECK status_pencocokan pada tabel transaksi
+-- ============================================================
+-- MASALAH
+--   Skema lama hanya menerima ('terhubung','belum','diabaikan'), sedangkan
+--   impor Majoo menulis 'menunggu_pencocokan' dan halaman Pencocokan
+--   menyaring dengan nilai yang sama. Akibatnya SEMUA transaksi hasil impor
+--   ditolak database dan gagal tanpa pesan.
+--
+-- SIFAT MIGRASI
+--   - Aditif: nilai lama (belum, diabaikan) TETAP diterima, ditambah
+--     'menunggu_pencocokan' dan 'anonim' milik kosakata Supabase.
+--   - Tidak ada baris yang dihapus atau diubah nilainya.
+--   - Idempoten: kalau CHECK sudah longgar, migrasi berhenti tanpa efek.
+--
+-- CARA PAKAI
+--   python d1/migrasi_status_pencocokan.py            (memakai d1/kataloji.db)
+--   python d1/migrasi_status_pencocokan.py --db jalur/lain.db
+--   Skrip otomatis membuat cadangan .backup-<waktu>.db lebih dulu.
+--
+-- CATATAN: skema.sql sudah diperbarui, jadi database yang dibuat ulang lewat
+-- init_db.py tidak perlu migrasi ini.
+-- ============================================================

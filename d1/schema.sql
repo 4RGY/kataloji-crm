@@ -72,13 +72,14 @@ CREATE TABLE IF NOT EXISTS pelanggan (
   id_pelanggan      TEXT PRIMARY KEY,                    -- PLG-0001
   nama              TEXT NOT NULL,
   -- Nomor WhatsApp WAJIB diawali kode negara 62 (Indonesia) dan hanya angka.
-  -- Panjang diizinkan 12-14 total (62 + 10 s.d. 12 digit) mengikuti format
-  -- nyata di data produksi: 12, 13, dan 14 digit semuanya ada.
+  -- Panjang diizinkan 11-15 total (62 + 9 s.d. 13 digit) mengikuti aturan
+  -- validasiPelanggan (src/lib/pelanggan-tampilan.ts) dan constraint live
+  -- Supabase (pelanggan_whatsapp_isi, 11..15 angka, berawalan 62).
   -- NOT GLOB '*[^0-9]*' memastikan tidak ada satu pun karakter non-digit.
   nomor_whatsapp    TEXT NOT NULL
                     CHECK (nomor_whatsapp GLOB '62[0-9]*'
                            AND nomor_whatsapp NOT GLOB '*[^0-9]*'
-                           AND length(nomor_whatsapp) BETWEEN 12 AND 14),
+                           AND length(nomor_whatsapp) BETWEEN 11 AND 15),
   tanggal_lahir     TEXT,                                -- YYYY-MM-DD
   jenis_kelamin     TEXT CHECK (jenis_kelamin IN ('L','P') OR jenis_kelamin IS NULL),
   email             TEXT,
@@ -176,7 +177,12 @@ CREATE TABLE IF NOT EXISTS transaksi (
   sumber            TEXT NOT NULL DEFAULT 'crm_pos',     -- asal data
   external_ref      TEXT,                                -- KITAPOS/029486
   status_pencocokan TEXT NOT NULL DEFAULT 'terhubung'
-                    CHECK (status_pencocokan IN ('terhubung','belum','diabaikan')),
+                    -- Gabungan kosakata Supabase (terhubung/menunggu_pencocokan/anonim)
+                    -- dan nilai lama SQLite (belum/diabaikan). 'menunggu_pencocokan'
+                    -- wajib ada: impor Majoo menulis status itu dan halaman
+                    -- Pencocokan menyaring dengan nilai yang sama. Lihat
+                    -- d1/migrasi-status-pencocokan.sql untuk DB yang sudah ada.
+                    CHECK (status_pencocokan IN ('terhubung','menunggu_pencocokan','anonim','belum','diabaikan')),
   nama_pelanggan_majoo TEXT,
   kode_pelanggan_majoo TEXT,
   tanggal_majoo     TEXT,
