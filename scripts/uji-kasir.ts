@@ -26,7 +26,7 @@ import * as supabaseKasir from '../src/lib/backend/supabase/kasir';
 type Baris = Record<string, unknown>;
 type Isi = {
   menu?: Baris[]; kategori?: Baris[]; promo?: Baris[]; pengaturan?: Baris[];
-  riwayat?: Baris[]; kasKecilHariIni?: number; error?: string;
+  riwayat?: Baris[]; error?: string;
 };
 
 const kolom = (b?: Baris) => (b ? Object.keys(b).sort().join(',') : '(kosong)');
@@ -69,11 +69,6 @@ async function main() {
   const asingP = await supabaseKasir.handlePost(reqPost({ aksi: 'ngawur' }));
   console.log(`[POST aksi ngawur]          sqlite=${asingS.status} supabase=${asingP.status} (harus 400/400)`);
   if (asingS.status !== 400 || asingP.status !== 400) beda++;
-
-  // Kas kecil: SQLite belum punya tabelnya -> 501 jujur, Supabase menolak input kosong 400.
-  const kasS = await sqliteKasir.handlePost(reqPost({ aksi: 'kas_kecil', nominal: 0 }));
-  const kasP = await supabaseKasir.handlePost(reqPost({ aksi: 'kas_kecil', nominal: 0 }));
-  console.log(`[POST kas kecil nominal 0]  sqlite=${kasS.status} supabase=${kasP.status}`);
 
   console.log('\n───────────────────────────────────────');
   if (resS.status === resP.status && beda === 0) {

@@ -68,11 +68,11 @@ console.log(JSON.stringify(ringkas2, null, 2));
 // 4) Cek jumlah aktual di DB (harus tetap 1, bukan 2)
 const { data: jumlahPelanggan } = await admin
   .from("pelanggan")
-  .select("id", { count: "exact" })
+  .select("id_pelanggan", { count: "exact" })
   .eq("kode_majoo", KODE_UJI);
 const { data: jumlahTransaksi } = await admin
   .from("transaksi")
-  .select("id", { count: "exact" })
+  .select("id_transaksi", { count: "exact" })
   .eq("external_ref", REF_UJI);
 
 console.log("=== CEK JUMLAH DI DB ===");

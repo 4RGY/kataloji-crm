@@ -45,13 +45,14 @@ try {
   cek("tulis pertama membuat 1 pelanggan", r1.pelanggan.dibuat === 1);
   cek("tulis pertama membuat 1 transaksi", r1.transaksi.dibuat === 1);
 
-  const { data: pel } = await admin.from("pelanggan").select("id,nama,whatsapp").eq("kode_majoo", KODE);
+  // Kolom live: id_pelanggan / nomor_whatsapp / id_transaksi (bukan id/whatsapp).
+  const { data: pel } = await admin.from("pelanggan").select("id_pelanggan,nama,nomor_whatsapp").eq("kode_majoo", KODE);
   const { data: trx } = await admin
     .from("transaksi")
-    .select("id,total,metode_bayar,subtotal,jumlah_bayar")
+    .select("id_transaksi,total,metode_bayar,subtotal,jumlah_bayar")
     .eq("external_ref", REF);
-  (pel ?? []).forEach((x) => dibuatPelangganIds.push(x.id));
-  (trx ?? []).forEach((x) => dibuatTrxIds.push(x.id));
+  (pel ?? []).forEach((x) => dibuatPelangganIds.push(x.id_pelanggan));
+  (trx ?? []).forEach((x) => dibuatTrxIds.push(x.id_transaksi));
   cek("pelanggan tersimpan dengan nama awal", pel?.[0]?.nama === "QA Buangan Impor");
   cek("transaksi tersimpan dengan total awal 75900", Number(trx?.[0]?.total) === 75900);
   // POS native mewajibkan subtotal NOT NULL; impor mengisi subtotal = total
@@ -80,8 +81,9 @@ try {
   cek("tidak ada transaksi ganda", (trx2 ?? []).length === 1);
 } finally {
   // Bersihkan HANYA baris yang dibuat skrip ini (dilacak ID).
-  if (dibuatTrxIds.length) await admin.from("transaksi").delete().in("id", dibuatTrxIds);
-  if (dibuatPelangganIds.length) await admin.from("pelanggan").delete().in("id", dibuatPelangganIds);
+  // Kolomnya id_transaksi / id_pelanggan, bukan "id".
+  if (dibuatTrxIds.length) await admin.from("transaksi").delete().in("id_transaksi", dibuatTrxIds);
+  if (dibuatPelangganIds.length) await admin.from("pelanggan").delete().in("id_pelanggan", dibuatPelangganIds);
   console.log(`bersih: ${dibuatTrxIds.length} transaksi, ${dibuatPelangganIds.length} pelanggan uji dihapus`);
 }
 console.log(`=== ${lulus} LULUS, ${gagal} GAGAL ===`);

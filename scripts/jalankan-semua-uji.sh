@@ -1,6 +1,9 @@
 #!/bin/bash
-set -e
-cd "$(dirname "$0")/.."
+# Jalankan seluruh suite uji LOKAL.
+# Catatan: `set -e` sengaja TIDAK dipakai. Dengan set -e, `OUT=$(...)` yang gagal
+# langsung menghentikan skrip, sehingga suite berikutnya tidak pernah jalan dan
+# ringkasan akhir tidak pernah tercetak.
+cd "$(dirname "$0")/.." || exit 1
 
 SUITES=(
   "scripts/uji-normalisasi-wa.mts"
