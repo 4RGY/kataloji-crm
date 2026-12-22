@@ -11,6 +11,7 @@
 
 import { NextResponse } from "next/server";
 import { getKlienAdmin } from "@/lib/supabase/admin";
+import { hitungTransaksi } from "@/lib/validasi-transaksi";
 import { kodeBerikutnya } from "./kode-urut";
 import { tipeDariDb } from "./promo";
 
@@ -219,8 +220,16 @@ export async function handlePost(request: Request) {
     if (aksi === "transaksi") {
       const items = Array.isArray(body.items) ? body.items : [];
       if (items.length === 0) throw new Error("Keranjang kosong.");
-      const total = Math.round(Number(body.total) || 0);
-      if (total < 0) throw new Error("Total tidak boleh minus.");
+
+      // Semua angka dihitung ulang di server: subtotal dari item, total dari
+      // komponennya, potongan poin dari nilai poin, dan pembayaran/kembalian.
+      // Sebelumnya nilai dari klien disimpan apa adanya.
+      const angka = hitungTransaksi(body, {
+        subtotalDikirim: body.subtotal,
+        totalDikirim: body.total,
+      });
+      const total = angka.total;
+      const poinDipakai = angka.poinDipakai;
 
       // id_transaksi di Live Supabase adalah TEXT (TRX-XXXX cocok). Buat kode
       // urut di sisi server agar tidak ada baris tanpa ID.
@@ -234,9 +243,8 @@ export async function handlePost(request: Request) {
       const kunci = `${String(tanggal.getFullYear()).slice(2)}${String(tanggal.getMonth() + 1).padStart(2, "0")}${String(tanggal.getDate()).padStart(2, "0")}`;
       const noNota = `KTL/${kunci}/${String(urut).padStart(4, "0")}`;
 
-      const poinDipakai = Math.round(Number(body.poin_dipakai) || 0);
-      if (poinDipakai < 0) throw new Error("Poin dipakai tidak boleh minus.");
-      if (poinDipakai > 0 && !body.pelanggan_id) {
+      const poinDipakaiCek = poinDipakai;
+      if (poinDipakaiCek > 0 && !body.pelanggan_id) {
         throw new Error("Pilih pelanggan dulu untuk memakai poin.");
       }
 
@@ -245,17 +253,17 @@ export async function handlePost(request: Request) {
         .insert({
           id_transaksi: idTransaksi,
           id_pelanggan: body.pelanggan_id ?? null,
-          subtotal: Math.round(Number(body.subtotal) || 0),
-          diskon: Math.round(Number(body.diskon) || 0),
-          ppn: Math.round(Number(body.ppn) || 0),
-          biaya_layanan: Math.round(Number(body.biaya_layanan) || 0),
+          subtotal: angka.subtotal,
+          diskon: angka.diskon,
+          ppn: angka.ppn,
+          biaya_layanan: angka.biayaLayanan,
           total,
-          potongan_poin: poinDipakai,
+          potongan_poin: angka.potonganPoin,
           sumber: "crm_pos",
           metode_bayar: body.metode_bayar ?? "tunai",
           external_ref: body.external_ref ?? null,
-          jumlah_bayar: Math.round(Number(body.jumlah_bayar) || 0),
-          kembalian: Math.round(Number(body.kembalian) || 0),
+          jumlah_bayar: angka.jumlahBayar,
+          kembalian: angka.kembalian,
           items,
           id_pencatat: body.dicatat_oleh ?? null,
           dicatat_oleh_nama: body.dicatat_oleh_nama ?? null,

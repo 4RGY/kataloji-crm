@@ -30,6 +30,7 @@ SUITES=(
   "scripts/uji-impor-tanpa-timpa.mts"
   "scripts/uji-tulis-impor.mts"
   "scripts/uji-aturan-poin.mts"
+  "scripts/uji-validasi-transaksi.mts"
   "scripts/uji-aturan-poin-db.mts"
   "scripts/uji-cron-sapu-poin.mts"
   "scripts/uji-import-e2e.mts"

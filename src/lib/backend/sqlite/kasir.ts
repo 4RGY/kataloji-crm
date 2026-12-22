@@ -18,6 +18,7 @@
 import { NextResponse } from "next/server";
 import { getDb, nomorBerikutnya, waktuSekarang } from "@/lib/db";
 import { tukarPoin, terbitkanPoinCocok } from "@/lib/db/poin";
+import { hitungTransaksi } from "@/lib/validasi-transaksi";
 
 const KUNCI_STRUK = [
   "struk_nama",
@@ -207,11 +208,16 @@ export async function handlePost(request: Request) {
     if (aksi === "transaksi") {
       const items = Array.isArray(body.items) ? body.items : [];
       if (items.length === 0) throw new Error("Keranjang kosong.");
-      const total = Math.round(Number(body.total) || 0);
-      if (total < 0) throw new Error("Total tidak boleh minus.");
 
-      const poinDipakai = Math.round(Number(body.poin_dipakai) || 0);
-      if (poinDipakai < 0) throw new Error("Poin dipakai tidak boleh minus.");
+      // Angka dihitung ulang di server (sama seperti backend Supabase):
+      // subtotal dari item, total dari komponennya, potongan poin, pembayaran.
+      const angka = hitungTransaksi(body, {
+        subtotalDikirim: body.subtotal,
+        totalDikirim: body.total,
+      });
+      const total = angka.total;
+
+      const poinDipakai = angka.poinDipakai;
 
       const id = nomorBerikutnya("transaksi", "TRX");
       const tanggal = new Date();
@@ -237,14 +243,14 @@ export async function handlePost(request: Request) {
           noNota,
           body.external_ref ?? null,
           body.pelanggan_id ?? null,
-          Math.round(Number(body.subtotal) || 0),
-          Math.round(Number(body.diskon) || 0),
-          Math.round(Number(body.ppn) || 0),
-          Math.round(Number(body.biaya_layanan) || 0),
+          angka.subtotal,
+          angka.diskon,
+          angka.ppn,
+          angka.biayaLayanan,
           poinDipakai,
           total,
-          Math.round(Number(body.jumlah_bayar) || 0),
-          Math.round(Number(body.kembalian) || 0),
+          angka.jumlahBayar,
+          angka.kembalian,
           body.metode_bayar ?? "tunai",
           JSON.stringify(items),
           body.dicatat_oleh ?? null,
