@@ -23,6 +23,7 @@ import {
   aturanAktif,
   deskripsiMode,
   labelMode,
+  MODES_DIDUKUNG_DB,
   NOMINAL_FALLBACK,
   validasiInputAturan,
   type BarisAturanPoin,
@@ -95,7 +96,9 @@ export function PanelAturanPoin({ peran }: Props) {
   // Form aturan baru (admin).
   const [formTerbuka, setFormTerbuka] = useState(false);
   const [form, setForm] = useState<InputAturanBaru>({
-    mode: "per_kunjungan",
+    // Mode bawaan = yang didukung database, supaya form tidak langsung
+    // menawarkan pilihan yang pasti ditolak saat disimpan.
+    mode: MODES_DIDUKUNG_DB[0],
     mulai: HARI_INI(),
     selesai: "",
     nominal: String(NOMINAL_FALLBACK),
@@ -273,9 +276,11 @@ export function PanelAturanPoin({ peran }: Props) {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="per_nominal">Per nominal</SelectItem>
-                  <SelectItem value="per_kunjungan">Per kunjungan</SelectItem>
-                  <SelectItem value="per_transaksi">Per transaksi</SelectItem>
+                  {MODES_DIDUKUNG_DB.map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {m === "per_nominal" ? "Per nominal" : m === "per_kunjungan" ? "Per kunjungan" : "Per transaksi"}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
               <p className="text-xs leading-relaxed text-muted-foreground">

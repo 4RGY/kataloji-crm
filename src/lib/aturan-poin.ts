@@ -23,6 +23,19 @@ export const MODES_VALID: readonly ModeAturan[] = [
   "per_transaksi",
 ];
 
+/**
+ * Mode yang benar-benar DITERIMA tabel aturan_poin di database Live.
+ *
+ * Dibuktikan lewat probe insert (Des 2026): hanya 'per_nominal' yang lolos;
+ * 'per_kunjungan' dan 'per_transaksi' ditolak CHECK bernama
+ * aturan_poin_baru_mode_check. UI hanya menawarkan daftar ini supaya admin
+ * tidak memilih mode yang pasti gagal saat disimpan.
+ *
+ * Kalau constraint di Live dilonggarkan, tambahkan mode lain di sini.
+ * Hitungan poin tetap mendukung ketiga mode (lihat hitungPoinAturan).
+ */
+export const MODES_DIDUKUNG_DB: readonly ModeAturan[] = ["per_nominal"];
+
 /** Nominal bawaan model lama, dipakai saat aturan per_nominal kosong. */
 export const NOMINAL_FALLBACK = 20_000;
 
