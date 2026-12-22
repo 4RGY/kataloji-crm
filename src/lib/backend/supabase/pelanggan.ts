@@ -12,6 +12,8 @@
 
 import { NextResponse } from "next/server";
 import { getKlienAdmin } from "@/lib/supabase/admin";
+import { normalisasiWhatsapp } from "@/lib/pelanggan";
+import { kodeBerikutnya } from "./kode-urut";
 
 const UKURAN_HALAMAN = 1000;
 const BATAS_AMAN = 20000;
@@ -44,15 +46,29 @@ export async function handleGet(request: Request) {
       .select("id_pelanggan, nama, nomor_whatsapp, poin")
       .or(`nama.ilike.%${cari}%,nomor_whatsapp.ilike.%${cari}%`)
       .limit(10);
-    return NextResponse.json({ kandidat: data ?? [] });
+    return NextResponse.json({
+      kandidat: (data ?? []).map((r: Record<string, unknown>) => ({
+        id: r.id_pelanggan,
+        nama: r.nama,
+        whatsapp: r.nomor_whatsapp,
+        poin: Number(r.poin) || 0,
+      })),
+    });
   }
 
   // Dipakai halaman sebelum menyimpan: satu nomor WhatsApp = satu pelanggan.
   if (cekWhatsapp) {
+    const wa = normalisasiWhatsapp(cekWhatsapp);
+    if (!wa.startsWith("62") || wa.length < 11 || wa.length > 15) {
+      return NextResponse.json(
+        { error: "Nomor WhatsApp tidak valid (11 sampai 15 angka, berawalan 62)." },
+        { status: 400 },
+      );
+    }
     const { data: kembar } = await admin
       .from("pelanggan")
-      .select("nama")
-      .eq("nomor_whatsapp", cekWhatsapp)
+      .select("id_pelanggan, nama")
+      .eq("nomor_whatsapp", wa)
       .limit(1);
     if (kembar && kembar.length > 0) {
       return NextResponse.json(
@@ -88,7 +104,7 @@ export async function handleGet(request: Request) {
   const kolom = arsipSiap ? KOLOM_ARSIP : KOLOM_DASAR;
 
   try {
-    const pelanggan = await ambilSemua<Record<string, unknown>>((dari, sampai) =>
+    const pelangganRaw = await ambilSemua<Record<string, unknown>>((dari, sampai) =>
       admin
         .from("pelanggan")
         .select(kolom)
@@ -99,21 +115,41 @@ export async function handleGet(request: Request) {
       }>,
     );
 
+    // Map kolom Supabase (id_pelanggan / nomor_whatsapp / dibuat_pada)
+    // ke kontrak API yang dibaca frontend (id / whatsapp / created_at).
+    const pelanggan = (pelangganRaw ?? []).map((r: Record<string, unknown>) => ({
+      id: r.id_pelanggan,
+      nama: r.nama,
+      whatsapp: r.nomor_whatsapp,
+      tgl_lahir: r.tgl_lahir,
+      poin: Number(r.poin) || 0,
+      created_at: r.dibuat_pada,
+      diarsipkan_pada: r.diarsipkan_pada ?? null,
+      alasan_arsip: r.alasan_arsip ?? null,
+    }));
+
     // Kegagalan membaca transaksi tidak menggagalkan daftar pelanggan.
     let transaksi: Record<string, unknown>[] = [];
     try {
-      transaksi = await ambilSemua<Record<string, unknown>>((dari, sampai) =>
-        admin
-          .from("transaksi")
-          .select("id_transaksi, total, dibuat_pada, id_pelanggan, dicatat_oleh_nama, external_ref")
-          .order("dibuat_pada", { ascending: false })
-          .range(dari, sampai),
+      transaksi = await ambilSemua<Record<string, unknown>>((dari, sampai) => admin
+        .from("transaksi")
+        .select("id_transaksi, total, dibuat_pada, id_pelanggan, dicatat_oleh_nama, external_ref")
+        .order("dibuat_pada", { ascending: false })
+        .range(dari, sampai),
       );
     } catch {
       transaksi = [];
     }
+    const transaksiMap = (transaksi ?? []).map((r: Record<string, unknown>) => ({
+      id: r.id_transaksi,
+      total: r.total,
+      created_at: r.dibuat_pada,
+      pelanggan_id: r.id_pelanggan,
+      dicatat_oleh_nama: r.dicatat_oleh_nama,
+      external_ref: r.external_ref,
+    }));
 
-    return NextResponse.json({ pelanggan, transaksi, arsipSiap });
+    return NextResponse.json({ pelanggan, transaksi: transaksiMap, arsipSiap });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Gagal memuat pelanggan." },
@@ -137,24 +173,10 @@ async function sisipkanPelanggan<T>(
   baris: Record<string, unknown>,
   pilih: string,
 ): Promise<T> {
-  const { data: terbesar, error: eKode } = await admin
-    .from("pelanggan")
-    .select("id_pelanggan")
-    .order("id_pelanggan", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (eKode) throw new Error(eKode.message);
-
-  let urut = 0;
-  const barisTerbesar = terbesar as Record<string, unknown> | null;
-  const m = (barisTerbesar?.id_pelanggan as string | undefined)?.match(
-    /^PLG-(\d+)$/,
-  );
-  if (m) urut = parseInt(m[1], 10);
-
+  // id_pelanggan adalah PRIMARY KEY teks tanpa default di live; nomornya dari
+  // generate_id (atomik, lewat tabel penomoran) supaya tidak bentrok.
   for (let percobaan = 0; percobaan < 5; percobaan++) {
-    urut += 1;
-    const kode = "PLG-" + String(urut).padStart(4, "0");
+    const kode = await kodeBerikutnya(admin, "pelanggan");
     const { data, error } = await admin
       .from("pelanggan")
       .insert({ ...baris, id_pelanggan: kode })
@@ -172,10 +194,15 @@ export async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as MasukanBaru;
     const nama = typeof body.nama === "string" ? body.nama.trim() : "";
-    const whatsapp = typeof body.whatsapp === "string" ? body.whatsapp.trim() : "";
+    const whatsappInput = typeof body.whatsapp === "string" ? body.whatsapp.trim() : "";
     const tglLahir = typeof body.tgl_lahir === "string" ? body.tgl_lahir : null;
     if (!nama) throw new Error("Nama pelanggan wajib diisi.");
-    if (!whatsapp) throw new Error("Nomor WhatsApp wajib diisi.");
+    if (!whatsappInput) throw new Error("Nomor WhatsApp wajib diisi.");
+
+    const whatsapp = normalisasiWhatsapp(whatsappInput);
+    if (!whatsapp.startsWith("62") || whatsapp.length < 11 || whatsapp.length > 15) {
+      throw new Error("Nomor WhatsApp harus nomor Indonesia dengan panjang 11 sampai 15 angka.");
+    }
 
     const admin = getKlienAdmin();
     const { data: kembar } = await admin

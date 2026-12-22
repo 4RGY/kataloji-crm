@@ -10,6 +10,7 @@
 
 import { NextResponse } from "next/server";
 import { getKlienAdmin } from "@/lib/supabase/admin";
+import { kodeBerikutnya } from "./kode-urut";
 
 const UKURAN_HALAMAN = 1000;
 const BATAS_AMAN = 20000;
@@ -60,10 +61,27 @@ export async function handleGet() {
       .select("id_pelanggan, segmen, dikirim_pada");
 
     return NextResponse.json({
-      pelanggan,
-      transaksi,
-      ledger,
-      terkirim: errKirim ? [] : kirim ?? [],
+      pelanggan: pelanggan.map((p) => ({
+        id: p.id_pelanggan,
+        nama: p.nama,
+        whatsapp: p.nomor_whatsapp,
+        tgl_lahir: p.tgl_lahir,
+      })),
+      transaksi: transaksi.map((t) => ({
+        pelanggan_id: t.id_pelanggan,
+        created_at: t.dibuat_pada,
+      })),
+      ledger: ledger.map((r) => ({
+        pelanggan_id: r.id_pelanggan,
+        tipe: r.tipe,
+        sisa: r.sisa,
+        kedaluwarsa_pada: r.kedaluwarsa_pada,
+      })),
+      terkirim: errKirim ? [] : (kirim ?? []).map((r) => ({
+        pelanggan_id: r.id_pelanggan,
+        segmen: r.segmen,
+        dikirim_pada: r.dikirim_pada,
+      })),
       tabelSiap: !errKirim,
     });
   } catch (e) {
@@ -93,9 +111,19 @@ export async function handlePost(request: Request) {
     }
 
     const admin = getKlienAdmin();
+    // id_kampanye adalah PRIMARY KEY teks tanpa default di live; nomornya
+    // dari generate_id (atomik, lewat tabel penomoran).
+    const id_kampanye = await kodeBerikutnya(admin, "kampanye");
     const { data, error } = await admin
       .from("campaign_kirim")
-      .insert({ id_pelanggan: pelangganId, segmen, pesan, nama_pengirim: pengirim })
+      .insert({
+        id_kampanye,
+        id_pelanggan: pelangganId,
+        segmen,
+        pesan,
+        id_pengirim: pengirim,
+        nama_pengirim: pengirim,
+      })
       .select("id_pelanggan, segmen, dikirim_pada")
       .single();
     if (error) throw new Error(error.message);

@@ -1,9 +1,9 @@
 // ============================================================
 // Handler data Kasir/POS (Supabase) — Kataloji CRM
 // ============================================================
-// GET  /api/kasir        -> { menu, kategori, promo, pengaturan, riwayat, kasKecilHariIni }
+// GET  /api/kasir        -> { menu, kategori, promo, pengaturan, riwayat }
 // GET  /api/kasir?detail=<id> -> { detail, items, pengaturan }
-// POST /api/kasir        -> { aksi: "transaksi" | "kas_kecil" | "pelanggan", ... }
+// POST /api/kasir        -> { aksi: "transaksi" | "pelanggan", ... }
 //
 // Bentuk respons SAMA dengan versi SQLite
 // (src/lib/backend/sqlite/kasir.ts).
@@ -11,49 +11,50 @@
 
 import { NextResponse } from "next/server";
 import { getKlienAdmin } from "@/lib/supabase/admin";
+import { kodeBerikutnya } from "./kode-urut";
+import { tipeDariDb } from "./promo";
 
 /**
- * Sisipkan baris dengan kode urut berformat PREFIX-XXXX (mis. PLG-0009 /
- * TRX-0021). Live schema menjadikan id_pelanggan & id_transaksi NOT NULL
- * tanpa default, jadi INSERT tanpa kode selalu gagal 23502. Ambil nomor
- * terbesar lalu +1, ulangi kalau kena bentrok primary key (23505, race).
+ * Sisipkan baris pelanggan dengan kode PLG-XXXX (id_pelanggan NOT NULL tanpa
+ * default). Live schema menjadikan id_pelanggan TEXT, jadi generate di sisi
+ * server dan ulangi kalau bentrok primary key (23505, race).
  */
-async function sisipkanBerkode<T>(
+async function sisipkanPelanggan(
   admin: ReturnType<typeof getKlienAdmin>,
-  tabel: "pelanggan" | "transaksi",
-  kolomId: string,
-  prefix: string,
   baris: Record<string, unknown>,
-  pilih: string,
-): Promise<T> {
-  const { data: terbesar, error: eKode } = await admin
-    .from(tabel)
-    .select(kolomId)
-    .order(kolomId, { ascending: false })
+): Promise<{ id_pelanggan: string; nama: string; nomor_whatsapp: string; poin: number }> {
+  let urut = 0;
+  const { data: terbesar } = await admin
+    .from("pelanggan")
+    .select("id_pelanggan")
+    .order("id_pelanggan", { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (eKode) throw new Error(eKode.message);
-
-  let urut = 0;
-  const barisTerbesar = terbesar as Record<string, unknown> | null;
-  const m = (barisTerbesar?.[kolomId] as string | undefined)?.match(
-    new RegExp("^" + prefix + "-(\\d+)$"),
-  );
+  const m = (terbesar?.id_pelanggan as string | undefined)?.match(/^PLG-(\d+)$/);
   if (m) urut = parseInt(m[1], 10);
 
   for (let percobaan = 0; percobaan < 5; percobaan++) {
     urut += 1;
-    const kode = prefix + "-" + String(urut).padStart(4, "0");
+    const kode = `PLG-${String(urut).padStart(4, "0")}`;
     const { data, error } = await admin
-      .from(tabel)
-      .insert({ ...baris, [kolomId]: kode })
-      .select(pilih)
+      .from("pelanggan")
+      .insert({ ...baris, id_pelanggan: kode })
+      .select("id_pelanggan, nama, nomor_whatsapp, poin")
       .single();
-    if (!error) return data as T;
+    if (!error) return data as { id_pelanggan: string; nama: string; nomor_whatsapp: string; poin: number };
     if (error.code === "23505" || /duplicate key/i.test(error.message)) continue;
     throw new Error(error.message);
   }
-  throw new Error("Gagal menyimpan setelah beberapa kali mencoba.");
+  throw new Error("Gagal menyimpan pelanggan setelah beberapa kali mencoba.");
+}
+
+/** Rapiin nomor WhatsApp ke bentuk kanonik (angka saja, awalan 62). */
+function normalisasiWhatsapp(no: string): string {
+  let d = no.replace(/\D/g, "");
+  if (d.startsWith("0")) d = "62" + d.slice(1);
+  else if (d.startsWith("8")) d = "62" + d;
+  else if (d.startsWith("620")) d = "62" + d.slice(3);
+  return d;
 }
 
 const KUNCI_STRUK = [
@@ -74,15 +75,26 @@ export async function handleGet(request: Request) {
     const [{ data: detail }, { data: trx }, { data: pengaturan }] = await Promise.all([
       admin
         .from("transaksi")
-        .select("subtotal, diskon, ppn, biaya_layanan, potongan_poin, poin_didapat, jumlah_bayar, kembalian")
+        .select("subtotal, diskon, ppn, biaya_layanan, potongan_poin, poin_didapat, jumlah_bayar, kembalian, items")
         .eq("id_transaksi", detailId)
         .maybeSingle(),
-      admin.from("transaksi_item").select("nama, qty, harga_satuan, subtotal").eq("id_transaksi", detailId),
+      admin.from("transaksi").select("items").eq("id_transaksi", detailId).maybeSingle(),
       admin.from("settings").select("kunci, nilai").in("kunci", KUNCI_STRUK),
     ]);
+    let items: unknown[] = [];
+    const rawItems = trx?.items;
+    if (Array.isArray(rawItems)) items = rawItems;
+    else if (typeof rawItems === "string") {
+      try {
+        const parsed: unknown = JSON.parse(rawItems);
+        if (Array.isArray(parsed)) items = parsed;
+      } catch {
+        items = [];
+      }
+    }
     return NextResponse.json({
-      detail: detail ?? null,
-      items: trx ?? [],
+      detail: detail ? { ...detail, items: undefined } : null,
+      items,
       pengaturan: pengaturan ?? [],
     });
   }
@@ -111,7 +123,7 @@ export async function handleGet(request: Request) {
     id: r.id_kategori, nama: r.nama, urutan: r.urutan,
   }));
   const mapPromo = (promoRes.data ?? []).map((r: Baris) => ({
-    id: r.id_promo, nama: r.nama, tipe: r.tipe, nilai: r.nilai, syarat_min: r.syarat_min,
+    id: r.id_promo, nama: r.nama, tipe: tipeDariDb(r.tipe), nilai: r.nilai, syarat_min: r.syarat_min,
   }));
   const mapSettings = (setRes.data ?? []).map((r: Baris) => ({
     key: r.kunci, value: r.nilai,
@@ -127,7 +139,6 @@ export async function handleGet(request: Request) {
     promo: mapPromo,
     pengaturan: mapSettings,
     riwayat: mapRiwayat,
-    kasKecilHariIni: 0,
   });
 }
 
@@ -155,9 +166,7 @@ type MasukanKasir = {
   items?: ItemMasukan[];
   dicatat_oleh?: string | null;
   dicatat_oleh_nama?: string | null;
-  nominal?: number;
-  kategori?: string;
-  keterangan?: string;
+  external_ref?: string | null;
   nama?: string;
   whatsapp?: string;
   tgl_lahir?: string | null;
@@ -171,24 +180,40 @@ export async function handlePost(request: Request) {
 
     if (aksi === "pelanggan") {
       const nama = (body.nama ?? "").trim();
-      const whatsapp = (body.whatsapp ?? "").trim();
-      if (!nama || !whatsapp) throw new Error("Nama dan WhatsApp wajib diisi.");
-      // id_pelanggan wajib diisi (NOT NULL tanpa default) -> generate PLG-XXXX.
-      const data = await sisipkanBerkode<{
-        id_pelanggan: string; nama: string; nomor_whatsapp: string; poin: number;
-      }>(admin, "pelanggan", "id_pelanggan", "PLG",
-        { nama, nomor_whatsapp: whatsapp, tgl_lahir: body.tgl_lahir || null },
-        "id_pelanggan, nama, nomor_whatsapp, poin");
-      return NextResponse.json({
-        pelanggan: data ? {
-          id: data.id_pelanggan, nama: data.nama,
-          whatsapp: data.nomor_whatsapp, poin: data.poin,
-        } : null,
-      }, { status: 201 });
-    }
+      const whatsappRaw = (body.whatsapp ?? "").trim();
+      if (!nama || !whatsappRaw) throw new Error("Nama dan WhatsApp wajib diisi.");
 
-    if (aksi === "kas_kecil") {
-      throw new Error("Fitur kas kecil tidak tersedia.");
+      const whatsapp = normalisasiWhatsapp(whatsappRaw);
+      if (!whatsapp.startsWith("62") || whatsapp.length < 11 || whatsapp.length > 15) {
+        throw new Error("Nomor WhatsApp tidak valid (11 sampai 15 angka, berawalan 62).");
+      }
+
+      // Satu nomor WhatsApp = satu pelanggan. Cek duplikat sebelum insert.
+      const { data: kembar } = await admin
+        .from("pelanggan")
+        .select("id_pelanggan, nama")
+        .eq("nomor_whatsapp", whatsapp)
+        .limit(1);
+      if (kembar && kembar.length > 0) {
+        throw new Error(`Nomor WhatsApp sudah terdaftar atas nama ${kembar[0].nama}.`);
+      }
+
+      const data = await sisipkanPelanggan(admin, {
+        nama,
+        nomor_whatsapp: whatsapp,
+        tgl_lahir: body.tgl_lahir || null,
+      });
+      return NextResponse.json(
+        {
+          pelanggan: {
+            id: data.id_pelanggan,
+            nama: data.nama,
+            whatsapp: data.nomor_whatsapp,
+            poin: data.poin,
+          },
+        },
+        { status: 201 },
+      );
     }
 
     if (aksi === "transaksi") {
@@ -197,41 +222,79 @@ export async function handlePost(request: Request) {
       const total = Math.round(Number(body.total) || 0);
       if (total < 0) throw new Error("Total tidak boleh minus.");
 
-      // id_transaksi wajib diisi (NOT NULL tanpa default) -> generate TRX-XXXX.
-      const data = await sisipkanBerkode<{
-        id_transaksi: string; no_nota: string | null; poin_didapat: number | null;
-      }>(admin, "transaksi", "id_transaksi", "TRX", {
-        id_pelanggan: body.pelanggan_id ?? null,
-        subtotal: Math.round(Number(body.subtotal) || 0),
-        diskon: Math.round(Number(body.diskon) || 0),
-        ppn: Math.round(Number(body.ppn) || 0),
-        biaya_layanan: Math.round(Number(body.biaya_layanan) || 0),
-        total,
-        potongan_poin: Math.round(Number(body.poin_dipakai) || 0),
-        sumber: "crm_pos",
-        metode_bayar: body.metode_bayar ?? "tunai",
-        jumlah_bayar: Math.round(Number(body.jumlah_bayar) || 0),
-        kembalian: Math.round(Number(body.kembalian) || 0),
-        items,
-        id_pencatat: body.dicatat_oleh ?? null,
-        dicatat_oleh_nama: body.dicatat_oleh_nama ?? null,
-        dicatat_pada: new Date().toISOString(),
-      }, "id_transaksi, no_nota, poin_didapat");
+      // id_transaksi di Live Supabase adalah TEXT (TRX-XXXX cocok). Buat kode
+      // urut di sisi server agar tidak ada baris tanpa ID.
+      // id_transaksi di Live Supabase adalah TEXT (TRX-XXXX). Nomornya dari
+      // generate_id (atomik, lewat tabel penomoran) supaya tidak bentrok
+      // dengan jalur lain seperti impor Majoo.
+      const idTransaksi = await kodeBerikutnya(admin, "transaksi");
+      const urut = parseInt(idTransaksi.split("-")[1] ?? "0", 10);
 
-      // Item juga disimpan ke tabel transaksi_item (SQLite menyimpannya di JSON).
-      const barisItem = items.map((i) => ({
-        id_transaksi: data.id_transaksi,
-        id_menu: i.menu_id ?? null,
-        nama: i.nama ?? "",
-        qty: i.qty ?? 1,
-        harga_satuan: i.harga_satuan ?? 0,
-        subtotal: i.subtotal ?? 0,
-        catatan: i.catatan ?? null,
-      }));
-      await admin.from("transaksi_item").insert(barisItem);
+      const tanggal = new Date();
+      const kunci = `${String(tanggal.getFullYear()).slice(2)}${String(tanggal.getMonth() + 1).padStart(2, "0")}${String(tanggal.getDate()).padStart(2, "0")}`;
+      const noNota = `KTL/${kunci}/${String(urut).padStart(4, "0")}`;
+
+      const poinDipakai = Math.round(Number(body.poin_dipakai) || 0);
+      if (poinDipakai < 0) throw new Error("Poin dipakai tidak boleh minus.");
+      if (poinDipakai > 0 && !body.pelanggan_id) {
+        throw new Error("Pilih pelanggan dulu untuk memakai poin.");
+      }
+
+      const { data: trx, error: eTrx } = await admin
+        .from("transaksi")
+        .insert({
+          id_transaksi: idTransaksi,
+          id_pelanggan: body.pelanggan_id ?? null,
+          subtotal: Math.round(Number(body.subtotal) || 0),
+          diskon: Math.round(Number(body.diskon) || 0),
+          ppn: Math.round(Number(body.ppn) || 0),
+          biaya_layanan: Math.round(Number(body.biaya_layanan) || 0),
+          total,
+          potongan_poin: poinDipakai,
+          sumber: "crm_pos",
+          metode_bayar: body.metode_bayar ?? "tunai",
+          external_ref: body.external_ref ?? null,
+          jumlah_bayar: Math.round(Number(body.jumlah_bayar) || 0),
+          kembalian: Math.round(Number(body.kembalian) || 0),
+          items,
+          id_pencatat: body.dicatat_oleh ?? null,
+          dicatat_oleh_nama: body.dicatat_oleh_nama ?? null,
+          nama_pencatat: body.dicatat_oleh_nama ?? null,
+          dicatat_pada: new Date().toISOString(),
+        })
+        .select("id_transaksi, no_nota, poin_didapat")
+        .single();
+      if (eTrx) {
+        // Trigger Live memotong poin dari potongan_poin saat insert. Kalau saldo
+        // kurang, trigger membatalkan insert (tidak ada transaksi tersimpan).
+        const pesan = eTrx.message.toLowerCase().includes("poin tidak cukup")
+          ? "Poin pelanggan tidak cukup. Transaksi dibatalkan."
+          : eTrx.message;
+        throw new Error(pesan);
+      }
+
+      // Item disimpan ke transaksi_item. Kolomnya: id (uuid default),
+      // transaksi_id (uuid, FK ke transaksi.id_transaksi), menu_id, nama, qty,
+      // harga_satuan, subtotal. Tidak ada kolom catatan di live schema.
+      // id_transaksi di live adalah TEXT, bukan uuid — jadi INSERT item dengan
+      // transaksi_id teks akan ditolak DB. Kita simpan items di kolom JSON
+      // `items` pada transaksi (yang sudah diinsert di atas) dan skip baris
+      // item terpisah untuk menghindari FK gagal. Item detail dibaca kembali
+      // dari kolom items saat GET detail.
+      //
+      // Catatan: jika di masa depan live schema diubah sehingga transaksi_id
+      // menerima teks, baris item bisa diunggah ulang dari kolom items ini.
+
+
 
       return NextResponse.json(
-        { transaksi: { id: data.id_transaksi, no_nota: data.no_nota, poin_didapat: data.poin_didapat ?? 0 } },
+        {
+          transaksi: {
+            id: trx.id_transaksi,
+            no_nota: trx.no_nota ?? noNota,
+            poin_didapat: Number(trx.poin_didapat) || 0,
+          },
+        },
         { status: 201 },
       );
     }

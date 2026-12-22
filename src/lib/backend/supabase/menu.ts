@@ -13,6 +13,7 @@
 
 import { NextResponse } from "next/server";
 import { getKlienAdmin } from "@/lib/supabase/admin";
+import { kodeBerikutnya } from "./kode-urut";
 
 export async function handleGet() {
   const admin = getKlienAdmin();
@@ -24,9 +25,18 @@ export async function handleGet() {
   if (eKat) return NextResponse.json({ error: eKat.message }, { status: 500 });
   return NextResponse.json({
     menu: (menu ?? []).map((r: Record<string, unknown>) => ({
-      ...r, kategori_id: r.id_kategori,
+      id: r.id_menu,
+      nama: r.nama,
+      harga: r.harga,
+      gambar_url: r.gambar_url,
+      kategori_id: r.id_kategori,
+      aktif: r.aktif === true || r.aktif === 1,
     })),
-    kategori: kategori ?? [],
+    kategori: (kategori ?? []).map((r: Record<string, unknown>) => ({
+      id: r.id_kategori,
+      nama: r.nama,
+      urutan: r.urutan,
+    })),
   });
 }
 
@@ -56,7 +66,14 @@ export async function handlePost(request: Request) {
   try {
     const data = bacaMasukan((await request.json()) as MasukanMenu);
     const admin = getKlienAdmin();
-    const { data: dibuat, error } = await admin.from("menu").insert(data).select("id_menu").single();
+    // id_menu adalah PRIMARY KEY teks tanpa default di live; nomornya dari
+    // generate_id (atomik, lewat tabel penomoran).
+    const id_menu = await kodeBerikutnya(admin, "menu");
+    const { data: dibuat, error } = await admin
+      .from("menu")
+      .insert({ id_menu, ...data })
+      .select("id_menu")
+      .single();
     if (error) throw new Error(error.message);
     return NextResponse.json({ id: dibuat.id_menu }, { status: 201 });
   } catch (e) {
@@ -89,7 +106,21 @@ export async function handleDelete(request: Request) {
   const id = new URL(request.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id menu wajib dikirim." }, { status: 400 });
   const admin = getKlienAdmin();
-  const { error } = await admin.from("menu").delete().eq("id_menu", id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // Hitung baris yang benar-benar terhapus supaya perilakunya sama dengan
+  // backend SQLite (404 kalau id tidak ada), bukan selalu 200.
+  const { data: terhapus, error } = await admin
+    .from("menu")
+    .delete()
+    .eq("id_menu", id)
+    .select("id_menu");
+  if (error) {
+    if (/invalid input syntax/i.test(error.message)) {
+      return NextResponse.json({ error: "Menu tidak ditemukan." }, { status: 404 });
+    }
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+  if (!terhapus || terhapus.length === 0) {
+    return NextResponse.json({ error: "Menu tidak ditemukan." }, { status: 404 });
+  }
   return NextResponse.json({ ok: true });
 }

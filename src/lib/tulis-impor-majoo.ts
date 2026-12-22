@@ -21,6 +21,7 @@ import {
   type BarisTransaksiMajoo,
   cekWhatsappImpor,
 } from "./impor-majoo";
+import { kodeBerikutnya } from "./backend/supabase/kode-urut";
 
 // ---------- Tipe hasil ----------
 
@@ -104,7 +105,12 @@ async function tulisPelanggan(
     return { hasil: "dilewati", alasan: "sudah ada di CRM, data yang tersimpan tidak ditimpa" };
   }
 
-  const { error } = await admin.from("pelanggan").insert(kolom);
+  // id_pelanggan PRIMARY KEY teks tanpa default di Live: nomornya wajib dari
+  // generate_id, kalau tidak insert ditolak NOT NULL.
+  const idPelanggan = await kodeBerikutnya(admin, "pelanggan");
+  const { error } = await admin
+    .from("pelanggan")
+    .insert({ ...kolom, id_pelanggan: idPelanggan });
   return { hasil: error ? "gagal" : "dibuat" };
 }
 
@@ -182,7 +188,11 @@ async function tulisTransaksi(
     return { hasil: "dilewati", alasan: "sudah pernah diimpor, tidak ditimpa" };
   }
 
-  const { error } = await admin.from("transaksi").insert(kolom);
+  // id_transaksi juga PRIMARY KEY teks tanpa default di Live.
+  const idTransaksi = await kodeBerikutnya(admin, "transaksi");
+  const { error } = await admin
+    .from("transaksi")
+    .insert({ ...kolom, id_transaksi: idTransaksi });
   return { hasil: error ? "gagal" : "dibuat" };
 }
 
