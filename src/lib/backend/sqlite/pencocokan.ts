@@ -118,7 +118,7 @@ export async function handlePost(request: Request) {
   // Set pelanggan + status, lalu terbitkan poin (setara trigger Supabase).
   const jalankan = db.transaction(() => {
     db.prepare(
-      `UPDATE transaksi SET pelanggan_id = ?, status_pencocokan = 'terhubung'
+      `UPDATE transaksi SET id_pelanggan = ?, status_pencocokan = 'terhubung'
        WHERE id_transaksi = ?`,
     ).run(pelanggan_id, transaksi_id);
     terbitkanPoinCocok(transaksi_id, pelanggan_id);

@@ -1,9 +1,9 @@
 // ============================================================
 // Handler data Kasir/POS (SQLite) — Kataloji CRM
 // ============================================================
-// GET  /api/kasir        -> { menu, kategori, promo, pengaturan, riwayat, kasKecilHariIni }
+// GET  /api/kasir        -> { menu, kategori, promo, pengaturan, riwayat }
 // GET  /api/kasir?detail=<id> -> { detail, items, pengaturan }
-// POST /api/kasir        -> { aksi: "transaksi" | "kas_kecil" | "pelanggan", ... }
+// POST /api/kasir        -> { aksi: "transaksi" | "pelanggan", ... }
 //
 // Pemetaan skema SQLite ke nama API Supabase:
 //   id_menu/id_kategori/id_promo -> id, id_kategori -> kategori_id,
@@ -17,6 +17,7 @@
 
 import { NextResponse } from "next/server";
 import { getDb, nomorBerikutnya, waktuSekarang } from "@/lib/db";
+import { tukarPoin, terbitkanPoinCocok } from "@/lib/db/poin";
 
 const KUNCI_STRUK = [
   "struk_nama",
@@ -26,6 +27,15 @@ const KUNCI_STRUK = [
   "struk_instagram",
   "struk_footer",
 ];
+
+/** Rapiin nomor WhatsApp ke bentuk kanonik (angka saja, awalan 62). */
+function normalisasiWhatsapp(no: string): string {
+  let d = no.replace(/\D/g, "");
+  if (d.startsWith("0")) d = "62" + d.slice(1);
+  else if (d.startsWith("8")) d = "62" + d;
+  else if (d.startsWith("620")) d = "62" + d.slice(3);
+  return d;
+}
 
 export async function handleGet(request: Request) {
   const url = new URL(request.url);
@@ -99,19 +109,6 @@ export async function handleGet(request: Request) {
     )
     .all() as Record<string, unknown>[];
 
-  const awalHari = new Date();
-  awalHari.setHours(0, 0, 0, 0);
-  // kas_kecil belum ada di skema SQLite -> 0, bukan angka karangan.
-  let kasKecilHariIni = 0;
-  try {
-    const kas = db
-      .prepare(`SELECT nominal FROM kas_kecil WHERE dibuat_pada >= ?`)
-      .all(awalHari.toISOString()) as { nominal: number }[];
-    kasKecilHariIni = kas.reduce((a, r) => a + (Number(r.nominal) || 0), 0);
-  } catch {
-    kasKecilHariIni = 0;
-  }
-
   return NextResponse.json({
     menu,
     kategori,
@@ -128,7 +125,6 @@ export async function handleGet(request: Request) {
       })(),
       pelanggan: r.pelanggan ?? null,
     })),
-    kasKecilHariIni,
   });
 }
 
@@ -156,10 +152,7 @@ type MasukanKasir = {
   items?: ItemMasukan[];
   dicatat_oleh?: string | null;
   dicatat_oleh_nama?: string | null;
-  // kas kecil
-  nominal?: number;
-  kategori?: string;
-  keterangan?: string;
+  external_ref?: string | null;
   // pelanggan baru
   nama?: string;
   whatsapp?: string;
@@ -174,8 +167,22 @@ export async function handlePost(request: Request) {
 
     if (aksi === "pelanggan") {
       const nama = (body.nama ?? "").trim();
-      const whatsapp = (body.whatsapp ?? "").trim();
-      if (!nama || !whatsapp) throw new Error("Nama dan WhatsApp wajib diisi.");
+      const whatsappRaw = (body.whatsapp ?? "").trim();
+      if (!nama || !whatsappRaw) throw new Error("Nama dan WhatsApp wajib diisi.");
+
+      const whatsapp = normalisasiWhatsapp(whatsappRaw);
+      if (!whatsapp.startsWith("62") || whatsapp.length < 11 || whatsapp.length > 15) {
+        throw new Error("Nomor WhatsApp tidak valid (11 sampai 15 angka, berawalan 62).");
+      }
+
+      // Satu nomor WhatsApp = satu pelanggan. Cek duplikat sebelum insert.
+      const kembar = db
+        .prepare(`SELECT id_pelanggan, nama FROM pelanggan WHERE nomor_whatsapp = ? LIMIT 1`)
+        .get(whatsapp) as { id_pelanggan: string; nama: string } | undefined;
+      if (kembar) {
+        throw new Error(`Nomor WhatsApp sudah terdaftar atas nama ${kembar.nama}.`);
+      }
+
       const id = nomorBerikutnya("pelanggan", "PLG");
       db.prepare(
         `INSERT INTO pelanggan (id_pelanggan, nama, nomor_whatsapp, tanggal_lahir)
@@ -185,17 +192,15 @@ export async function handlePost(request: Request) {
         .prepare(`SELECT saldo_poin FROM saldo_pelanggan WHERE id_pelanggan = ?`)
         .get(id) as { saldo_poin: number } | undefined;
       return NextResponse.json(
-        { pelanggan: { id, nama, whatsapp, poin: Number(saldo?.saldo_poin) || 0 } },
+        {
+          pelanggan: {
+            id,
+            nama,
+            whatsapp,
+            poin: Number(saldo?.saldo_poin) || 0,
+          },
+        },
         { status: 201 },
-      );
-    }
-
-    if (aksi === "kas_kecil") {
-      // Tabel kas_kecil belum ada di skema SQLite (hanya di Supabase).
-      // Ditolak jujur, bukan dicatat palsu ke tempat lain.
-      return NextResponse.json(
-        { error: "Kas kecil belum didukung di backend SQLite." },
-        { status: 501 },
       );
     }
 
@@ -205,29 +210,38 @@ export async function handlePost(request: Request) {
       const total = Math.round(Number(body.total) || 0);
       if (total < 0) throw new Error("Total tidak boleh minus.");
 
+      const poinDipakai = Math.round(Number(body.poin_dipakai) || 0);
+      if (poinDipakai < 0) throw new Error("Poin dipakai tidak boleh minus.");
+
       const id = nomorBerikutnya("transaksi", "TRX");
       const tanggal = new Date();
       const kunci = `${String(tanggal.getFullYear()).slice(2)}${String(tanggal.getMonth() + 1).padStart(2, "0")}${String(tanggal.getDate()).padStart(2, "0")}`;
       const urut = id.split("-")[1] ?? "0000";
       const noNota = `KTL/${kunci}/${urut}`;
 
-      // Poin yang dipakai/didapat dicatat di ledger agar saldo pelanggan turunan
-      // view tetap konsisten (SQLite tidak menyimpan kolom cache poin).
       db.transaction(() => {
+        // Tukar dulu, baru catat earn (supaya poin baru tak ikut terpakai di
+        // transaksi yang sama). Replikasi BR-TRX-05.
+        if (body.pelanggan_id && poinDipakai > 0) {
+          const hasil = tukarPoin(body.pelanggan_id, poinDipakai, id);
+          if (!hasil.ok) throw new Error(hasil.pesan ?? "Poin pelanggan tidak cukup.");
+        }
+
         db.prepare(
-          `INSERT INTO transaksi (id_transaksi, no_nota, id_pelanggan, subtotal, diskon, ppn,
+          `INSERT INTO transaksi (id_transaksi, no_nota, external_ref, id_pelanggan, subtotal, diskon, ppn,
                                  biaya_layanan, potongan_poin, total, jumlah_bayar, kembalian,
                                  metode_bayar, items, sumber, id_pencatat, nama_pencatat, dicatat_pada)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'crm_pos', ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'crm_pos', ?, ?, ?)`,
         ).run(
           id,
           noNota,
+          body.external_ref ?? null,
           body.pelanggan_id ?? null,
           Math.round(Number(body.subtotal) || 0),
           Math.round(Number(body.diskon) || 0),
           Math.round(Number(body.ppn) || 0),
           Math.round(Number(body.biaya_layanan) || 0),
-          Math.round(Number(body.poin_dipakai) || 0),
+          poinDipakai,
           total,
           Math.round(Number(body.jumlah_bayar) || 0),
           Math.round(Number(body.kembalian) || 0),
@@ -238,13 +252,9 @@ export async function handlePost(request: Request) {
           waktuSekarang(),
         );
 
-        if (body.pelanggan_id && Number(body.poin_dipakai) > 0) {
-          const idLedger = nomorBerikutnya("ledger", "LDG");
-          db.prepare(
-            `INSERT INTO ledger_poin (id_ledger, id_pelanggan, id_transaksi, jenis, jumlah_poin,
-                                      sisa_poin, keterangan)
-             VALUES (?, ?, ?, 'tukar', ?, 0, 'Penukaran poin di kasir')`,
-          ).run(idLedger, body.pelanggan_id, id, -Math.abs(Math.round(Number(body.poin_dipakai) || 0)));
+        // Emit poin earn dari total setelah diskon (BR-TRX-05).
+        if (body.pelanggan_id) {
+          terbitkanPoinCocok(id, body.pelanggan_id);
         }
       })();
 
@@ -256,7 +266,15 @@ export async function handlePost(request: Request) {
         .get(id) as { n: number };
 
       return NextResponse.json(
-        { transaksi: { id, no_nota: noNota, poin_didapat: Number(poinDidapat.n) || 0 } },
+        {
+          transaksi: {
+            id,
+            no_nota: noNota,
+            poin_dipakai: poinDipakai,
+            potongan_poin: poinDipakai,
+            poin_didapat: Number(poinDidapat.n) || 0,
+          },
+        },
         { status: 201 },
       );
     }

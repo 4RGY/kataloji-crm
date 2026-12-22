@@ -123,7 +123,17 @@ export function PanelAturanPoin({ peran }: Props) {
           .range(dari, sampai),
     );
     setSiap(true);
-    setAturan((data ?? []) as BarisAturanPoin[]);
+    // Skema live menamai kolomnya id_aturan; tipe tampilan memakai `id`.
+    setAturan(
+      ((data ?? []) as unknown as Record<string, unknown>[]).map((r) => ({
+        id: String(r.id_aturan ?? ""),
+        mode: String(r.mode ?? ""),
+        nominal: r.nominal === null || r.nominal === undefined ? null : Number(r.nominal),
+        mulai: String(r.mulai ?? ""),
+        selesai: r.selesai ? String(r.selesai) : null,
+        keterangan: r.keterangan ? String(r.keterangan) : null,
+      })),
+    );
     if (error) catatGalat("muat aturan poin", error);
     setMemuat(false);
   }, [supabase]);
@@ -153,7 +163,7 @@ export function PanelAturanPoin({ peran }: Props) {
       form.mode === "per_nominal"
         ? Number((form.nominal || "").replace(/[^0-9]/g, "")) || null
         : null;
-    const { data: { id: userId } } = await supabase.auth.getUser();
+    const { data: { user: userId } } = await supabase.auth.getUser();
     const { error } = await supabase.from("aturan_poin").insert({
       mode: form.mode as ModeAturan,
       nominal,

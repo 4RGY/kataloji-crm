@@ -70,11 +70,17 @@ export async function handleGet() {
     const pelanggan = pelangganMentah.map((r) => ({
       id: r.id_pelanggan,
       nama: r.nama,
-      tanggal_lahir: r.tgl_lahir,
+      tgl_lahir: r.tgl_lahir,
       created_at: r.dibuat_pada,
       poin: r.poin,
     }));
-    return NextResponse.json({ transaksi, pelanggan, penukaran });
+    const penukaranBersih = penukaran.map((r) => ({
+      pelanggan_id: r.id_pelanggan,
+      poin_keluar: r.poin_keluar,
+      created_at: r.created_at,
+      transaksi_id: r.id_transaksi,
+    }));
+    return NextResponse.json({ transaksi, pelanggan, penukaran: penukaranBersih });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Gagal memuat data analitik." },

@@ -136,8 +136,11 @@ function tulisTransaksi(b: BarisTransaksiMajoo): { hasil: "dibuat" | "dilewati" 
         waktuSekarang(),
       );
     return { hasil: "dibuat" };
-  } catch {
-    return { hasil: "gagal" };
+  } catch (e) {
+    return {
+      hasil: "gagal",
+      alasan: e instanceof Error ? e.message : String(e),
+    };
   }
 }
 

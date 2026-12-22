@@ -20,20 +20,20 @@ import { getKlienAdmin } from "@/lib/supabase/admin";
 import { ambilSemua } from "@/lib/supabase/ambil-semua";
 
 type BarisPending = {
-  id: string;
+  id_transaksi: string;
   external_ref: string | null;
   total: number;
   tanggal_majoo: string | null;
   kode_pelanggan_majoo: string | null;
   nama_pelanggan_majoo: string | null;
   metode_bayar: string | null;
-  created_at: string;
+  dibuat_pada: string;
 };
 
 type BarisPelangganKandidat = {
-  id: string;
+  id_pelanggan: string;
   nama: string;
-  whatsapp: string;
+  nomor_whatsapp: string;
   kode_majoo: string | null;
   poin: number;
 };
@@ -73,8 +73,23 @@ export async function handleGet() {
   }
 
   return NextResponse.json({
-    menunggu: pendek.data ?? [],
-    pelanggan: pelanggan.error ? [] : (pelanggan.data ?? []),
+    menunggu: (pendek.data ?? []).map((r) => ({
+      id: r.id_transaksi,
+      external_ref: r.external_ref,
+      total: r.total,
+      tanggal_majoo: r.tanggal_majoo,
+      kode_pelanggan_majoo: r.kode_pelanggan_majoo,
+      nama_pelanggan_majoo: r.nama_pelanggan_majoo,
+      metode_bayar: r.metode_bayar,
+      created_at: r.dibuat_pada,
+    })),
+    pelanggan: (pelanggan.error ? [] : (pelanggan.data ?? [])).map((r) => ({
+      id: r.id_pelanggan,
+      nama: r.nama,
+      whatsapp: r.nomor_whatsapp,
+      kode_majoo: r.kode_majoo,
+      poin: Number(r.poin) || 0,
+    })),
   });
 }
 

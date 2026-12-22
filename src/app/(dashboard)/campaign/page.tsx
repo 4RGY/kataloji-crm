@@ -149,7 +149,7 @@ function IsiCampaign() {
         error: json.tabelSiap ? null : { message: "Tabel campaign_kirim belum siap." },
       },
     };
-  }, []);
+  }, [supabase]);
 
   type HasilMuat = Awaited<ReturnType<typeof ambilSemuaData>>;
 

@@ -259,8 +259,6 @@ export default function TransaksiPage() {
     setMemuatRiwayat(false);
   }, []);
 
-  // Muat kas kecil hari ini dihapus (fitur kas keluar dihapus).
-
   useEffect(() => {
     let aktif = true;
     (async () => {

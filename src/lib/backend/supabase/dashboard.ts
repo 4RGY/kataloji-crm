@@ -79,5 +79,14 @@ export async function handleGet() {
     nama: r.nama,
   }));
 
-  return NextResponse.json({ transaksi, pelanggan, ledger });
+  const ledgerBersih = ledger.map((r) => ({
+    pelanggan_id: r.id_pelanggan,
+    tipe: r.tipe,
+    poin_masuk: r.poin_masuk,
+    poin_keluar: r.poin_keluar,
+    sisa: r.sisa,
+    kedaluwarsa_pada: r.kedaluwarsa_pada,
+  }));
+
+  return NextResponse.json({ transaksi, pelanggan, ledger: ledgerBersih });
 }

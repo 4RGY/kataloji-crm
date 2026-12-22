@@ -59,7 +59,26 @@ export async function handleGet() {
       pelanggan = [];
     }
 
-    return NextResponse.json({ ledger, pelanggan });
+    const pelangganBersih = pelanggan.map((p) => ({
+      id: p.id_pelanggan,
+      nama: p.nama,
+      whatsapp: p.nomor_whatsapp,
+    }));
+
+    const ledgerBersih = ledger.map((r) => ({
+      id: r.id_ledger,
+      pelanggan_id: r.id_pelanggan,
+      transaksi_id: r.id_transaksi,
+      tipe: r.tipe,
+      poin_masuk: r.poin_masuk,
+      poin_keluar: r.poin_keluar,
+      sisa: r.sisa,
+      kedaluwarsa_pada: r.kedaluwarsa_pada,
+      keterangan: r.keterangan,
+      created_at: r.created_at,
+    }));
+
+    return NextResponse.json({ ledger: ledgerBersih, pelanggan: pelangganBersih });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Gagal memuat data loyalitas." },

@@ -115,7 +115,7 @@ export default function HalamanAnalitik() {
     const p = (json.pelanggan || []) as PelangganAnalitik[];
     const r = (json.penukaran || []) as { pelanggan_id: string; poin_keluar: number; created_at: string; transaksi_id: string | null }[];
     return { ditolak: false as const, role, t, p, r };
-  }, []);
+  }, [supabase]);
 
   useEffect(() => {
     let aktif = true;

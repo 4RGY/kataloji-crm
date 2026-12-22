@@ -3,7 +3,7 @@
 // ============================================================
 // GET  -> data layar kasir (menu, kategori, promo, pengaturan, riwayat)
 // GET ?detail=<id> -> rincian satu transaksi + item + pengaturan struk
-// POST -> aksi: "transaksi" | "kas_kecil" | "pelanggan"
+// POST -> aksi: "transaksi" | "pelanggan"
 //
 // Otorisasi: wajib login.
 //

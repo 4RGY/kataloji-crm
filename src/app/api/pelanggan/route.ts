@@ -13,7 +13,7 @@
 
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { wajibAdmin } from "@/lib/supabase/izin-admin";
+import { wajibKelolaPelanggan } from "@/lib/supabase/izin-admin";
 import { pakaiSqlite } from "@/lib/backend";
 
 async function handler() {
@@ -45,7 +45,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const izin = await wajibAdmin();
+  const izin = await wajibKelolaPelanggan();
   if (!izin.ok) return izin.respons;
   const { handlePost } = await handler();
   return handlePost(request);

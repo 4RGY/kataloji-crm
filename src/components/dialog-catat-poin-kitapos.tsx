@@ -188,44 +188,49 @@ export function DialogCatatPoinKitapos({
       const externalRef =
         noStruk.trim() || `KITAPOS/${Date.now().toString().slice(-6)}`;
 
-      const { error } = await supabase.from("transaksi").insert({
-        id_pelanggan: pelangganTerpilih.id,
-        subtotal: nominal,
-        diskon: 0,
-        ppn: 0,
-        biaya_layanan: 0,
-        total: nominal,
-        poin_didapat: poinDidapat,
-        potongan_poin: 0,
-        sumber: "crm_pos",
-        // Dulu "qris" ditulis tetap di sini, jadi komposisi metode bayar di
-        // Analitik selalu 100% QRIS walau aslinya campur tunai. Sekarang
-        // diambil dari pilihan kasir.
-        metode_bayar: metode,
-        external_ref: externalRef,
-        // Item diisi nama barang dari struk bila kasir mengetiknya. Kalau
-        // tidak, dikosongkan saja: analitik "menu teratas" lebih baik tidak
-        // menghitung transaksi ini daripada menghitung baris palsu
-        // "Transaksi KITAPOS" yang tidak pernah ada di menu.
-        items: namaItem.trim()
-          ? [
-              {
-                nama: namaItem.trim(),
-                qty: 1,
-                harga_satuan: nominal,
-                subtotal: nominal,
-              },
-            ]
-          : [],
-        dicatat_oleh: user?.id ?? null,
-        dicatat_oleh_nama: profil?.nama ?? null,
-        dicatat_pada: new Date().toISOString(),
+      // Lewat API kasir, bukan insert langsung ke tabel: ID transaksi dibuat
+      // server, poin diterbitkan server (trigger/ledger), dan jalur ini sama
+      // untuk kedua backend. poin_didapat TIDAK dikirim dari klien.
+      const respons = await fetch("/api/kasir", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          aksi: "transaksi",
+          pelanggan_id: pelangganTerpilih.id,
+          subtotal: nominal,
+          diskon: 0,
+          ppn: 0,
+          biaya_layanan: 0,
+          total: nominal,
+          jumlah_bayar: nominal,
+          kembalian: 0,
+          metode_bayar: metode,
+          external_ref: externalRef,
+          items: namaItem.trim()
+            ? [
+                {
+                  nama: namaItem.trim(),
+                  qty: 1,
+                  harga_satuan: nominal,
+                  subtotal: nominal,
+                },
+              ]
+            : [],
+          dicatat_oleh: user?.id ?? null,
+          dicatat_oleh_nama: profil?.nama ?? null,
+        }),
       });
+      const hasil = (await respons.json()) as {
+        error?: string;
+        transaksi?: { id?: string };
+      };
+      if (!respons.ok) {
+        throw new Error(hasil.error ?? "Gagal menyimpan transaksi KITAPOS.");
+      }
 
-      if (error) throw error;
-
+      const idTransaksi = hasil.transaksi?.id ?? "";
       toast.success(
-        `Berhasil mencatat transaksi KITAPOS! +${poinDidapat} poin ditambahkan ke ${pelangganTerpilih.nama}.`,
+        `Berhasil mencatat transaksi KITAPOS${idTransaksi ? ` (${idTransaksi})` : ""}! Poin untuk ${pelangganTerpilih.nama} dihitung otomatis oleh server.`,
       );
       onOpenChange(false);
       if (onBerhasil) onBerhasil();
