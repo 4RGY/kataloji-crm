@@ -159,8 +159,8 @@ export function validasiInputAturan(
 ): string[] {
   const errors: string[] = [];
 
-  if (!MODES_VALID.includes(input.mode)) {
-    errors.push("Pilih salah satu mode poin.");
+  if (!MODES_DIDUKUNG_DB.includes(input.mode)) {
+    errors.push("Mode poin ini belum didukung database. Pilih per nominal.");
   }
 
   if (!POLA_TANGGAL.test(input.mulai)) {

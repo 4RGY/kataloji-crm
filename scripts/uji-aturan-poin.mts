@@ -120,16 +120,24 @@ sama(
 
 // ---------- validasiInputAturan ----------
 const dasar: InputAturanBaru = {
-  mode: "per_kunjungan",
+  // per_nominal = satu-satunya mode yang didukung tabel aturan_poin Live.
+  mode: "per_nominal",
   mulai: "2026-10-01",
   selesai: "",
-  nominal: "",
+  nominal: "20000",
   keterangan: "",
 };
-sama("valid: per_kunjungan tanpa nominal", validasiInputAturan(dasar), []);
+sama("valid: per_nominal dengan nominal", validasiInputAturan(dasar), []);
+sama(
+  "invalid: mode yang tidak didukung DB ditolak",
+  validasiInputAturan({ ...dasar, mode: "per_kunjungan" }).some((e) =>
+    e.includes("Mode"),
+  ),
+  true,
+);
 sama(
   "invalid: per_nominal tanpa nominal",
-  validasiInputAturan({ ...dasar, mode: "per_nominal" }).some((e) =>
+  validasiInputAturan({ ...dasar, nominal: "" }).some((e) =>
     e.includes("Nominal"),
   ),
   true,
@@ -151,8 +159,8 @@ sama(
 );
 sama(
   "invalid: mode tidak dikenal",
-  validasiInputAturan({ ...dasar, mode: "acak" }).some((e) =>
-    e.includes("mode"),
+  validasiInputAturan({ ...dasar, mode: "acak" as never }).some((e) =>
+    e.includes("Mode"),
   ),
   true,
 );
