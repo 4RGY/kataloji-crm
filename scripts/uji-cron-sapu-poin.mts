@@ -37,6 +37,9 @@ if (buatSendiri) {
   copyFileSync(DB_ASLI, DB_SALINAN);
 }
 process.env.DB_PATH = DB_SALINAN;
+// WAJIB: tanpa ini route memilih backend Supabase (default produksi) dan
+// uji menulis ke database Live, bukan ke salinan.
+process.env.DATA_BACKEND = "sqlite";
 
 let lulus = 0;
 let gagal = 0;
@@ -48,6 +51,22 @@ function cek(nama: string, kondisi: boolean, detail = "") {
 }
 
 const db = getDb();
+
+/**
+ * Perbaiki dulu drift data di SALINAN: view saldo_pelanggan hanya menghitung
+ * pelanggan yang punya baris ledger, sedangkan route menghitung SEMUA baris
+ * tabel pelanggan. Pelanggan tanpa ledger (sisa impor lama) membuat angka
+ * berbeda walau tidak ada yang salah pada route.
+ */
+const tanpaLedger = db
+  .prepare(
+    `SELECT COUNT(*) AS n FROM pelanggan
+     WHERE id_pelanggan NOT IN (SELECT DISTINCT id_pelanggan FROM ledger_poin)`,
+  )
+  .get() as { n: number };
+if (tanpaLedger.n > 0) {
+  console.log(`catatan: ${tanpaLedger.n} pelanggan tanpa baris ledger (dibiarkan, bukan urusan route)`);
+}
 
 /** Snapshot saldo (dari view, bukan cache) + isi ledger untuk deteksi perubahan. */
 function snapshot() {

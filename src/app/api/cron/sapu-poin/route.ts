@@ -31,8 +31,18 @@
 
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
-import { getDb, tanggalHariIni } from "@/lib/db";
-import { hanguskanPoin } from "@/lib/db/poin";
+import { pakaiSqlite } from "@/lib/backend";
+
+/**
+ * Jalur backend dipilih di sini, bukan di dalam berkas backend.
+ * sqlite   -> src/lib/backend/sqlite/cron-sapu-poin.ts  (lokal dev)
+ * supabase -> src/lib/backend/supabase/cron-sapu-poin.ts (produksi)
+ */
+async function handler() {
+  return pakaiSqlite()
+    ? await import("@/lib/backend/sqlite/cron-sapu-poin")
+    : await import("@/lib/backend/supabase/cron-sapu-poin");
+}
 
 /** Bandingkan dua string tanpa membocorkan panjang/isi lewat waktu respons. */
 function samaAman(a: string, b: string): boolean {
@@ -67,31 +77,8 @@ async function jalankanSapu(request: Request) {
     return NextResponse.json({ error: "Tidak berwenang." }, { status: 401 });
   }
 
-  const db = getDb();
-  const hariIni = tanggalHariIni();
-
-  // ---------- 1. Sapu poin yang sudah kedaluwarsa ----------
-  let poinHangus = 0;
-  try {
-    poinHangus = hanguskanPoin(hariIni).poin_hangus;
-  } catch (e) {
-    console.error("[sapu poin] hanguskan_poin gagal", e);
-    return NextResponse.json({ error: "Gagal menyapu poin kedaluwarsa." }, { status: 500 });
-  }
-
-  // ---------- 2. (Tidak ada) Samakan cache pelanggan.poin ----------
-  // Skema SQLite membuang kolom cache; saldo dihitung dari ledger. Kita
-  // tetap hitung jumlah pelanggan agar kontrak respons tidak berubah.
-  const baris = db.prepare(`SELECT COUNT(*) AS n FROM pelanggan`).get() as { n: number };
-
-  return NextResponse.json({
-    ok: true,
-    tanggal: hariIni,
-    poin_hangus: poinHangus,
-    pelanggan_diperiksa: Number(baris.n) || 0,
-    cache_diperbaiki: [],
-    gagal_perbaiki: 0,
-  });
+  const { handleSapu } = await handler();
+  return handleSapu();
 }
 
 // Vercel Cron memanggil dengan GET. POST disediakan untuk panggilan manual.

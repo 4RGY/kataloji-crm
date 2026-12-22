@@ -156,6 +156,10 @@ async function main() {
   // 5. Bersihkan residue run ini. Hanya baris yang lahir SETELAH RUN_START
   //    (data user lahir sebelumnya, jadi tidak pernah masuk kumpulan ini).
   //    Urutan hapus mengikuti FK: ledger -> transaksi -> pelanggan.
+  //    Nama kolom mengikuti skema Live: dibuat_pada / id_transaksi /
+  //    id_pelanggan / id_ledger, dan tabel ledger bernama ledger_poin.
+  //    (Sebelumnya memakai created_at / id / point_ledger, sehingga query
+  //    gagal dan hasilnya "undefined" walau tidak ada residu sama sekali.)
   if (!SERVICE_KEY) {
     console.log("\nPERINGATAN: SUPABASE_SERVICE_ROLE_KEY tidak ada; residue run ini TIDAK dibersihkan.");
     return;
@@ -176,21 +180,21 @@ async function main() {
   }
 
   const ts = encodeURIComponent(RUN_START);
-  const trxSisa = await restGet(`transaksi?created_at=gt.${ts}&select=id,external_ref`);
-  const pelSisa = await restGet(`pelanggan?created_at=gt.${ts}&select=id,kode_majoo`);
-  const ledSisa = await restGet(`point_ledger?created_at=gt.${ts}&select=id`);
+  const trxSisa = await restGet(`transaksi?dibuat_pada=gt.${ts}&select=id_transaksi,external_ref`);
+  const pelSisa = await restGet(`pelanggan?dibuat_pada=gt.${ts}&select=id_pelanggan,kode_majoo`);
+  const ledSisa = await restGet(`ledger_poin?created_at=gt.${ts}&select=id_ledger`);
   console.log(
     `\n=== BERSIH RESIDUE RUN INI (${trxSisa.length} trx, ${pelSisa.length} pel, ${ledSisa.length} ledger) ===`,
   );
   if (ledSisa.length)
-    await restDel(`point_ledger?id=in.(${ledSisa.map((l) => (l as { id: string }).id).join(",")})`);
+    await restDel(`ledger_poin?id_ledger=in.(${ledSisa.map((l) => (l as { id_ledger: string }).id_ledger).join(",")})`);
   if (trxSisa.length)
-    await restDel(`transaksi?id=in.(${trxSisa.map((t) => (t as { id: string }).id).join(",")})`);
+    await restDel(`transaksi?id_transaksi=in.(${trxSisa.map((t) => (t as { id_transaksi: string }).id_transaksi).join(",")})`);
   if (pelSisa.length)
-    await restDel(`pelanggan?id=in.(${pelSisa.map((p) => (p as { id: string }).id).join(",")})`);
+    await restDel(`pelanggan?id_pelanggan=in.(${pelSisa.map((p) => (p as { id_pelanggan: string }).id_pelanggan).join(",")})`);
 
-  const sisa = (await restGet(`transaksi?created_at=gt.${ts}&select=id`)).length;
-  const sisaPel = (await restGet(`pelanggan?created_at=gt.${ts}&select=id`)).length;
+  const sisa = (await restGet(`transaksi?dibuat_pada=gt.${ts}&select=id_transaksi`)).length;
+  const sisaPel = (await restGet(`pelanggan?dibuat_pada=gt.${ts}&select=id_pelanggan`)).length;
   if (sisa === 0 && sisaPel === 0) {
     console.log("Residue bersih: DB produksi kembali ke data user.");
     cek("residu uji bersih", true, `transaksi ${sisa}, pelanggan ${sisaPel}`);
