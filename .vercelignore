@@ -1,0 +1,20 @@
+# Jangan pernah unggah berkas env rahasia/lokal ke deployment.
+# .env di mesin dev berisi DATA_BACKEND=sqlite, yang akan menimpa default
+# Supabase di produksi dan membuat fungsi Vercel mencoba membuka SQLite
+# (SqliteError: unable to open database file -> HTTP 500).
+.env
+.env.*
+!.env.example
+!.env.local.example
+
+# Basis data lokal & artefak SQLite tidak boleh ikut deploy.
+d1/*.db
+d1/*.db-shm
+d1/*.db-wal
+
+# Log & berkas sementara.
+*.log
+dev.log
+
+# Cadangan skema manual.
+.backup/
