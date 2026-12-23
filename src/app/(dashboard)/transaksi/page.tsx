@@ -280,6 +280,13 @@ export default function TransaksiPage() {
     };
   }, [muatData, ambilRiwayat]);
 
+  // Saat sheet cari pelanggan dibuka, muat daftar pelanggan (tanpa filter).
+  useEffect(() => {
+    if (cariTerbuka) {
+      cariPelanggan();
+    }
+  }, [cariTerbuka]);
+
   // Menu terlaris dari frekuensi transaksi riwayat (Fitur 4)
   const menuTerlarisIds = useMemo(() => {
     const frekuensi = new Map<string, number>();
