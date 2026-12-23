@@ -464,8 +464,11 @@ export default function TransaksiPage() {
         console.warn("[cariPelanggan] response not ok:", res.status);
       } else {
         const json = await res.json();
-        console.log("[kasir] ok, kandidat:", json.kandidat?.length);
-        setKandidat((json.kandidat || []) as Pelanggan[]);
+        // backend mengembalikan { pelanggan } kalau cari kosong,
+        // { kandidat } kalau cari diisi.
+        console.log("[kasir] ok, pelanggan:", json.pelanggan?.length, "| kandidat:", json.kandidat?.length);
+        const data = json.pelanggan ?? json.kandidat ?? [];
+        setKandidat((data || []) as Pelanggan[]);
       }
     } catch (e) {
       console.error("[cariPelanggan] error:", e);
