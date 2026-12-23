@@ -281,24 +281,11 @@ export default function TransaksiPage() {
   }, [muatData, ambilRiwayat]);
 
   // Saat sheet cari pelanggan dibuka, muat daftar pelanggan (tanpa filter).
-  // Paksa polling singkat kalau response 401 (race condition session).
   useEffect(() => {
     if (!cariTerbuka) return;
     console.log("[kasir] Sheet pelanggan dibuka, panggil cariPelanggan()");
-    let attempt = 0;
-    const run = async () => {
-      while (attempt < 5) {
-        await cariPelanggan();
-        // tunggu sebentar biar state update, lalu cek
-        await new Promise(r => setTimeout(r, 200));
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-        if (kandidat.length > 0) break;
-        attempt++;
-        if (attempt < 5) await new Promise(r => setTimeout(r, 400));
-      }
-    };
-    run();
-  }, [cariTerbuka, cariPelanggan, kandidat.length]);
+    cariPelanggan();
+  }, [cariTerbuka]);
 
   // Menu terlaris dari frekuensi transaksi riwayat (Fitur 4)
   const menuTerlarisIds = useMemo(() => {
