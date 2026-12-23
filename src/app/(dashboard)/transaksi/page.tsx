@@ -283,6 +283,7 @@ export default function TransaksiPage() {
   // Saat sheet cari pelanggan dibuka, muat daftar pelanggan (tanpa filter).
   useEffect(() => {
     if (cariTerbuka) {
+      console.log("[kasir] Sheet pelanggan dibuka, panggil cariPelanggan()");
       cariPelanggan();
     }
   }, [cariTerbuka]);
@@ -440,17 +441,30 @@ export default function TransaksiPage() {
 
   // ---- Pelanggan search ----
   async function cariPelanggan() {
+    console.log("[kasir] cariPelanggan() dipanggil, kataKunci:", kataKunci);
     setMencari(true);
     try {
-      const res = await fetch(
-        `/api/pelanggan?cek_whatsapp=&id=&cari=${encodeURIComponent(kataKunci.trim())}`,
-        { cache: "no-store", credentials: "include" },
-      );
+      const url = `/api/pelanggan?cek_whatsapp=&id=&cari=${encodeURIComponent(kataKunci.trim())}`;
+      console.log("[kasir] fetch ke:", url);
+      const res = await fetch(url, { cache: "no-store", credentials: "include" });
+      console.log("[kasir] response status:", res.status);
       if (!res.ok) {
-        // 401 = belum login / session habis → jangan set kandidat kosong, biarkan state sebelumnya
         console.warn("[cariPelanggan] response not ok:", res.status);
+        // Jika 401, coba sekali lagi sebentar (race condition session)
+        if (res.status === 401) {
+          console.log("[kasir] 401, coba lagi 500ms...");
+          await new Promise(r => setTimeout(r, 500));
+          const res2 = await fetch(url, { cache: "no-store", credentials: "include" });
+          console.log("[kasir] retry status:", res2.status);
+          if (res2.ok) {
+            const json = await res2.json();
+            console.log("[kasir] retry ok, kandidat:", json.kandidat?.length);
+            setKandidat((json.kandidat || []) as Pelanggan[]);
+          }
+        }
       } else {
         const json = await res.json();
+        console.log("[kasir] ok, kandidat:", json.kandidat?.length);
         setKandidat((json.kandidat || []) as Pelanggan[]);
       }
     } catch (e) {
