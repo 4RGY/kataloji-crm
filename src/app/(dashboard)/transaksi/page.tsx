@@ -281,12 +281,24 @@ export default function TransaksiPage() {
   }, [muatData, ambilRiwayat]);
 
   // Saat sheet cari pelanggan dibuka, muat daftar pelanggan (tanpa filter).
+  // Paksa polling singkat kalau response 401 (race condition session).
   useEffect(() => {
-    if (cariTerbuka) {
-      console.log("[kasir] Sheet pelanggan dibuka, panggil cariPelanggan()");
-      cariPelanggan();
-    }
-  }, [cariTerbuka]);
+    if (!cariTerbuka) return;
+    console.log("[kasir] Sheet pelanggan dibuka, panggil cariPelanggan()");
+    let attempt = 0;
+    const run = async () => {
+      while (attempt < 5) {
+        await cariPelanggan();
+        // tunggu sebentar biar state update, lalu cek
+        await new Promise(r => setTimeout(r, 200));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        if (kandidat.length > 0) break;
+        attempt++;
+        if (attempt < 5) await new Promise(r => setTimeout(r, 400));
+      }
+    };
+    run();
+  }, [cariTerbuka, cariPelanggan, kandidat.length]);
 
   // Menu terlaris dari frekuensi transaksi riwayat (Fitur 4)
   const menuTerlarisIds = useMemo(() => {
@@ -450,18 +462,6 @@ export default function TransaksiPage() {
       console.log("[kasir] response status:", res.status);
       if (!res.ok) {
         console.warn("[cariPelanggan] response not ok:", res.status);
-        // Jika 401, coba sekali lagi sebentar (race condition session)
-        if (res.status === 401) {
-          console.log("[kasir] 401, coba lagi 500ms...");
-          await new Promise(r => setTimeout(r, 500));
-          const res2 = await fetch(url, { cache: "no-store", credentials: "include" });
-          console.log("[kasir] retry status:", res2.status);
-          if (res2.ok) {
-            const json = await res2.json();
-            console.log("[kasir] retry ok, kandidat:", json.kandidat?.length);
-            setKandidat((json.kandidat || []) as Pelanggan[]);
-          }
-        }
       } else {
         const json = await res.json();
         console.log("[kasir] ok, kandidat:", json.kandidat?.length);
