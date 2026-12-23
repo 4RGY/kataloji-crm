@@ -441,13 +441,23 @@ export default function TransaksiPage() {
   // ---- Pelanggan search ----
   async function cariPelanggan() {
     setMencari(true);
-    const res = await fetch(
-      `/api/pelanggan?cek_whatsapp=&id=&cari=${encodeURIComponent(kataKunci.trim())}`,
-      { cache: "no-store" },
-    );
-    const json = await res.json();
-    setKandidat((json.kandidat || []) as Pelanggan[]);
-    setMencari(false);
+    try {
+      const res = await fetch(
+        `/api/pelanggan?cek_whatsapp=&id=&cari=${encodeURIComponent(kataKunci.trim())}`,
+        { cache: "no-store", credentials: "include" },
+      );
+      if (!res.ok) {
+        // 401 = belum login / session habis → jangan set kandidat kosong, biarkan state sebelumnya
+        console.warn("[cariPelanggan] response not ok:", res.status);
+      } else {
+        const json = await res.json();
+        setKandidat((json.kandidat || []) as Pelanggan[]);
+      }
+    } catch (e) {
+      console.error("[cariPelanggan] error:", e);
+    } finally {
+      setMencari(false);
+    }
   }
 
   async function simpanPelangganBaru(e: React.FormEvent) {
