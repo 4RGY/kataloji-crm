@@ -63,7 +63,7 @@ export default function HalamanRekapKasir() {
     // Data transaksi diambil lewat /api/rekap-kasir (dispatcher backend),
     // bukan query Supabase langsung dari browser. Otorisasi peran tetap
     // diperiksa di server pada route tersebut.
-    const res = await fetch("/api/rekap-kasir", { cache: "no-store" });
+    const res = await fetch("/api/rekap-kasir", { cache: "no-store", credentials: "include" });
     const json = await res.json();
     if (!res.ok) throw new Error(json?.error || "Gagal memuat rekap kasir");
     return (json.transaksi || []) as BarisTransaksiRekap[];

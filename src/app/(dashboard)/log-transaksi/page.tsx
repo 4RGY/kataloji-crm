@@ -211,6 +211,7 @@ export default function HalamanLogTransaksi() {
     if (dari) qs.set("dari", dari);
     if (sampai) qs.set("sampai", sampai);
     const res = await fetch(`/api/log-transaksi?${qs.toString()}`, {
+      credentials: "include",
       cache: "no-store",
     });
     if (!res.ok) {
@@ -251,6 +252,7 @@ export default function HalamanLogTransaksi() {
     setDetail(null);
     setMemuatDetail(true);
     const res = await fetch(`/api/log-transaksi?detail=${baris.id}`, {
+      credentials: "include",
       cache: "no-store",
     });
     if (!res.ok) {

@@ -104,7 +104,7 @@ export default function HalamanPencocokan() {
       return;
     }
 
-    const res = await fetch("/api/pencocokan", { cache: "no-store" });
+    const res = await fetch("/api/pencocokan", { cache: "no-store", credentials: "include" });
     if (!res.ok) {
       const json = (await res.json().catch(() => null)) as
         | { error?: string }

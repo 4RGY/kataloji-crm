@@ -235,7 +235,7 @@ export default function TransaksiPage() {
     setLoading(true);
     // Data kasir diambil lewat /api/kasir (dispatcher backend), bukan query
     // Supabase langsung dari browser.
-    const res = await fetch("/api/kasir", { cache: "no-store" });
+    const res = await fetch("/api/kasir", { cache: "no-store", credentials: "include" });
     const json = await res.json();
     if (!res.ok) {
       setLoading(false);
@@ -253,7 +253,7 @@ export default function TransaksiPage() {
 
   const ambilRiwayat = useCallback(async () => {
     setMemuatRiwayat(true);
-    const res = await fetch("/api/kasir", { cache: "no-store" });
+    const res = await fetch("/api/kasir", { cache: "no-store", credentials: "include" });
     const json = await res.json();
     if (res.ok) setRiwayat((json.riwayat || []) as unknown as Transaksi[]);
     setMemuatRiwayat(false);
@@ -479,6 +479,7 @@ export default function TransaksiPage() {
     setMenyimpanBaru(true);
     try {
       const res = await fetch("/api/kasir", {
+        credentials: "include",
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

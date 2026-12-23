@@ -134,7 +134,7 @@ function IsiCampaign() {
 
     // Data campaign diambil lewat /api/campaign (dispatcher backend), bukan
     // query Supabase langsung dari browser. Penolakan peran tetap di server.
-    const res = await fetch("/api/campaign", { cache: "no-store" });
+    const res = await fetch("/api/campaign", { cache: "no-store", credentials: "include" });
     const json = await res.json();
     if (!res.ok) throw new Error(json?.error || "Gagal memuat data campaign");
 

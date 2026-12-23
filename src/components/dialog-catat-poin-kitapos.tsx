@@ -192,6 +192,7 @@ export function DialogCatatPoinKitapos({
       // server, poin diterbitkan server (trigger/ledger), dan jalur ini sama
       // untuk kedua backend. poin_didapat TIDAK dikirim dari klien.
       const respons = await fetch("/api/kasir", {
+        credentials: "include",
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -266,6 +267,7 @@ export function DialogCatatPoinKitapos({
       const nilaiDitukar = nilaiRupiahTukar;
       const nama = pelangganTerpilih.nama;
       const response = await fetch("/api/poin/redeem", {
+        credentials: "include",
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pelanggan_id: pelangganTerpilih.id, poin: ditukar }),

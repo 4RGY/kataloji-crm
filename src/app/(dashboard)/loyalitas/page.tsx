@@ -79,7 +79,7 @@ export default function HalamanLoyalitas() {
   const ambil = useCallback(async () => {
     // Data diambil lewat /api/loyalitas (dispatcher backend) supaya halaman
     // tidak menembus Supabase langsung dari browser.
-    const res = await fetch("/api/loyalitas", { cache: "no-store" });
+    const res = await fetch("/api/loyalitas", { cache: "no-store", credentials: "include" });
     const json = await res.json();
     if (!res.ok) throw new Error(json?.error || "Gagal memuat data loyalitas");
     return {

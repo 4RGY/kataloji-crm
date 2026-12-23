@@ -125,7 +125,7 @@ export default function DashboardPage() {
     // Data dashboard diambil lewat /api/dashboard (dispatcher backend),
     // bukan query Supabase langsung dari browser. Paginasi penuh tetap
     // dilakukan di server agar omzet rentang "Semua" tidak terpotong.
-    const res = await fetch("/api/dashboard", { cache: "no-store" });
+    const res = await fetch("/api/dashboard", { cache: "no-store", credentials: "include" });
     const json = await res.json();
     if (!res.ok) throw new Error(json?.error || "Gagal memuat data dashboard");
     return {

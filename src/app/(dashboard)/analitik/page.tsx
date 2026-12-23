@@ -108,7 +108,7 @@ export default function HalamanAnalitik() {
 
     // Data analitik diambil lewat /api/analitik (dispatcher backend), bukan
     // query Supabase langsung dari browser.
-    const res = await fetch("/api/analitik", { cache: "no-store" });
+    const res = await fetch("/api/analitik", { cache: "no-store", credentials: "include" });
     const json = await res.json();
     if (!res.ok) throw new Error(json?.error || "Gagal memuat data analitik");
     const t = (json.transaksi || []) as TransaksiAnalitik[];

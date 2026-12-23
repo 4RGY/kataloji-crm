@@ -82,7 +82,7 @@ export default function StafPage() {
   const [sibukId, setSibukId] = useState<string | null>(null);
 
   const ambilDaftar = useCallback(async () => {
-    const res = await fetch("/api/staf", { cache: "no-store" });
+    const res = await fetch("/api/staf", { cache: "no-store", credentials: "include" });
     const json = await res.json();
 
     // 403 berarti yang membuka bukan admin. Halaman ini tidak menyembunyikan

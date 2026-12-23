@@ -91,7 +91,7 @@ export default function HalamanMenu() {
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/menu", { cache: "no-store" });
+      const res = await fetch("/api/menu", { cache: "no-store", credentials: "include" });
       const json = await res.json();
       if (!res.ok) {
         toast.error(pesanGalat(json?.error, "Gagal memuat data menu"));

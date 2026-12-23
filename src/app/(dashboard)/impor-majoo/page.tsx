@@ -138,6 +138,7 @@ export default function ImporMajooPage() {
       const form = new FormData();
       form.append("file", file);
       const res = await fetch("/api/impor-majoo?mode=preview", {
+        credentials: "include",
         method: "POST",
         body: form,
       });
@@ -166,6 +167,7 @@ export default function ImporMajooPage() {
       const form = new FormData();
       form.append("file", berkas);
       const res = await fetch("/api/impor-majoo?mode=apply", {
+        credentials: "include",
         method: "POST",
         body: form,
       });

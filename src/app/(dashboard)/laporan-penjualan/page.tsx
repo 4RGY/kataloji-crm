@@ -76,7 +76,7 @@ export default function HalamanLaporanPenjualan() {
   // dikirim server agar halaman jujur saat data menembus batas aman.
   const muat = useMemo(
     () => async () => {
-      const res = await fetch("/api/laporan-penjualan", { cache: "no-store" });
+      const res = await fetch("/api/laporan-penjualan", { cache: "no-store", credentials: "include" });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error || "Gagal memuat laporan penjualan");
       return {

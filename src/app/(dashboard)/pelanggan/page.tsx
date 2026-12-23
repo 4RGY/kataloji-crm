@@ -173,7 +173,7 @@ export default function PelangganPage() {
     // tidak dikenal, sehingga daftar pelanggan ikut kosong. Karena itu kolom
     // Daftar pelanggan diambil lewat /api/pelanggan (dispatcher backend), bukan
     // query Supabase langsung dari browser.
-    const res = await fetch("/api/pelanggan", { cache: "no-store" });
+    const res = await fetch("/api/pelanggan", { cache: "no-store", credentials: "include" });
     const json = await res.json();
     if (!res.ok) {
       return {
