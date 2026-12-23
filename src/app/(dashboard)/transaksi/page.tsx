@@ -433,7 +433,6 @@ export default function TransaksiPage() {
 
   // ---- Pelanggan search ----
   async function cariPelanggan() {
-    if (!kataKunci.trim()) return;
     setMencari(true);
     const res = await fetch(
       `/api/pelanggan?cek_whatsapp=&id=&cari=${encodeURIComponent(kataKunci.trim())}`,
